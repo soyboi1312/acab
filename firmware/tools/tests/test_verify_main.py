@@ -170,6 +170,16 @@ class ProductionGateTests(VerifierMainCase):
         os.utime(self.site_fw / "acab-oui-spy-app.bin", (PAST - 1, PAST - 1))
         self.assert_fails_only_on("--production", "built after the last source edit")
 
+    def test_a_stale_web_part_fails(self) -> None:
+        # A partition table is in no OTA manifest and neither the VERSION nor the STALENESS loop
+        # reads it, so the Pages-manifest check (check_web_manifests with the source mtime) is
+        # the only row that can notice it. Dropping that call from --production left every other
+        # test here green.
+        os.utime(self.web / "firmware/acab-oui-spy-partitions.bin", (PAST - 1, PAST - 1))
+        self.assert_fails_only_on(
+            "--production",
+            "part staged after the last source edit: firmware/acab-oui-spy-partitions.bin")
+
     def test_a_manifest_sha256_that_is_not_the_staged_bytes_fails(self) -> None:
         manifest = json.loads(self.latest.read_text())
         manifest["builds"]["ACAB-ouispy"]["app"]["sha256"] = "0" * 64
@@ -221,6 +231,23 @@ class CommittedWebTests(VerifierMainCase):
         code, failures, out = self.run_main("--committed")
         self.assertEqual((code, failures), (0, []), out)
         self.assertFalse(self.site.exists() or (self.repo / "firmware").exists())
+
+    def test_a_missing_manifest_fails(self) -> None:
+        # The inventory row is the only thing that fails --committed over a web/ short a manifest:
+        # the per-manifest rows iterate what is there.
+        (self.web / "manifest-oui-spy.json").unlink()
+        self.assert_fails_only_on(
+            "--committed", "web carries exactly the 5 profile-required USB manifests")
+
+    def test_a_manifest_that_is_not_a_regular_file_fails(self) -> None:
+        # A dangling symlink (or a directory) under a manifest's name used to satisfy the
+        # inventory by name and then be skipped by every per-manifest row: with all five in that
+        # state the gate printed "2 passed, 0 failed".
+        path = self.web / "manifest-oui-spy.json"
+        path.unlink()
+        path.symlink_to(self.web / "nowhere.json")
+        self.assert_fails_only_on(
+            "--committed", "web carries exactly the 5 profile-required USB manifests")
 
     def test_a_moved_partition_offset_fails(self) -> None:
         def move(manifest):

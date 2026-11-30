@@ -271,7 +271,10 @@ def web_manifest_inventory(repo):
         os.path.join(os.fspath(repo), "web", f"manifest-{env}.json"): env
         for env in WEB_MANIFEST_ENVS
     }
-    actual = set(glob.glob(os.path.join(os.fspath(repo), "web/manifest-*.json")))
+    # Regular files only. A dangling symlink or a directory under a manifest's name is not a
+    # manifest: counted by name it satisfied the inventory and was then skipped by every row.
+    actual = set(filter(os.path.isfile,
+                        glob.glob(os.path.join(os.fspath(repo), "web/manifest-*.json"))))
     return expected, actual
 
 

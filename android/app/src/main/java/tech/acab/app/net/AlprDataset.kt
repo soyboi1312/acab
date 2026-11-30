@@ -315,7 +315,7 @@ class AlprStore private constructor(context: Context) {
     private val _updated = MutableStateFlow(prefs.getString(KEY_VERSION, null))
     val updated: StateFlow<String?> = _updated.asStateFlow()
 
-    /** Epoch millis of the last COMPLETED manifest check (fresh download or confirmed-current),
+    /** Epoch millis of the last check that ended with the cache current (fresh download or confirmed-current),
      *  persisted so "checked 2h ago" survives relaunch. Null = never checked. */
     private val _lastChecked = MutableStateFlow(prefs.getLong(KEY_LAST_CHECKED, 0L).takeIf { it > 0L })
     val lastChecked: StateFlow<Long?> = _lastChecked.asStateFlow()
@@ -505,9 +505,6 @@ class AlprStore private constructor(context: Context) {
             val expectedCount = if (m.has("count") && !m.isNull("count")) {
                 parseAlprManifestCount(m.get("count")) ?: return
             } else null
-            // A valid manifest in hand = the freshness check completed; stamp it now so
-            // "checked 2h ago" stays honest even if the download below fails.
-            markChecked()
             // Already have this version loaded? Nothing to do.
             if (alprCacheIsCurrent(
                     updated,
@@ -520,6 +517,7 @@ class AlprStore private constructor(context: Context) {
                     _nodes.value.isNotEmpty(),
                 )) {
                 _updated.value = updated
+                markChecked()
                 outcome = RefreshOutcome.UP_TO_DATE
                 return
             }
@@ -555,6 +553,7 @@ class AlprStore private constructor(context: Context) {
                     _nodes.value = parsed.coords
                     _updated.value = updated
                 }
+                markChecked()
                 outcome = RefreshOutcome.UPDATED
             } finally {
                 _downloading.value = false
@@ -572,6 +571,10 @@ class AlprStore private constructor(context: Context) {
         }
     }
 
+    /** Stamp a check that ENDED WITH THE CACHE CURRENT: confirmed up to date, or downloaded and
+     *  published. Not at the manifest: [alprAutoCheckDue] reads this stamp, so a download that
+     *  failed after a good manifest would otherwise leave the older dataset in place with no
+     *  automatic retry for a day. iOS twin: ALPRStore.markChecked. */
     private fun markChecked() {
         val now = System.currentTimeMillis()
         prefs.edit().putLong(KEY_LAST_CHECKED, now).apply()
