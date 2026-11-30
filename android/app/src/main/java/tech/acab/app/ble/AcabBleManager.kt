@@ -2492,10 +2492,14 @@ internal fun boardIgnoreSyncAction(
  *  [address], only on an id star (a drone, or a body cam sent with its serial): the address the
  *  row had when it was starred. The board is sent it as a second watch entry, so with that
  *  detector off the board still reports the device, as `t:8` by address, through the fallback that
- *  serves every MAC star. Two of the board's WATCH_CAP entries per such star. On the phone it
+ *  serves every MAC star. That fallback does not ask whether a detector is on: with it on, an
+ *  advert from that address that no classifier claims raises `t:8` as well, a second row beside
+ *  the device's own, as a star on the MAC always did. Two of the board's WATCH_CAP entries per
+ *  such star. On the phone it
  *  covers only rows at that address that carry no id ([covers]): the `t:8` row and the device's
  *  frames heard before its id. With the detector off the board cannot tell cams on a shared address
- *  apart, so it reports every one of them as that one watched address. Optional, so lists stored
+ *  apart, so it reports every one of them as that one watched address, one muted by its serial
+ *  included: there the star's address outranks that mute. Optional, so lists stored
  *  without it load. */
 data class WatchedDevice(val mac: String, val label: String, val address: String? = null) {
     /** Does this star cover the row? Through its own entry, or through its address for a row that
