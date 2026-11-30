@@ -3111,7 +3111,8 @@ struct MapTabView: View {
     }
 
     /// Status caption under the known-ALPR toggle: how many cameras we hold, the dataset's
-    /// publish date, and when the manifest was last checked. Same middle-dot separators as
+    /// publish date, and when a check last left the cache current (ALPRStore.markChecked; a
+    /// failed check does not move it). Same middle-dot separators as
     /// the rest of the map overlays.
     private var alprStatusLine: String {
         let checked = alpr.lastChecked.map { "checked \(checkedAgo($0))" } ?? "never checked"

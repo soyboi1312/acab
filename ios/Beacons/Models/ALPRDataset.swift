@@ -218,16 +218,17 @@ final class ALPRStore: ObservableObject {
     nonisolated static let maxManifestBytes = 64 * 1024
     nonisolated static let maxDatasetBytes = 8 * 1024 * 1024
 
-    /// How long the app waits between manifest checks it makes BY ITSELF (launch, the layer
-    /// switched on). The dataset's version is a calendar day, so asking more often learns nothing,
+    /// How long the app waits, after a check that left the cache current, before it asks for the
+    /// manifest again BY ITSELF (launch, the layer switched on). A check that failed is not held
+    /// to this: it is tried again on the next launch or enable. The dataset's version is a calendar day, so asking more often learns nothing,
     /// and every request tells the host that this address opened the app. `refreshNow()`, the
     /// settings panel's "check for updates", is the user asking and is not held to this.
     /// TWIN: android ALPR_AUTO_CHECK_MS, the same day.
     nonisolated static let autoCheckInterval: TimeInterval = 24 * 60 * 60
 
     /// True when the automatic path should make its manifest request: no dataset is loaded, no
-    /// check ever completed, the last one is at least `autoCheckInterval` old, or the clock went
-    /// backwards past it. TWIN: android alprAutoCheckDue.
+    /// check has ever left the cache current (markChecked), the last one that did is at least
+    /// `autoCheckInterval` old, or the clock went backwards past it. TWIN: android alprAutoCheckDue.
     nonisolated static func autoCheckDue(lastChecked: Date?, now: Date, cacheLoaded: Bool) -> Bool {
         guard cacheLoaded, let lastChecked else { return true }
         let age = now.timeIntervalSince(lastChecked)
