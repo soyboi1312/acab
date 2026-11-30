@@ -39,7 +39,7 @@ static void mac6(uint8_t* m, uint8_t last) {
 }
 // vendorMask non-zero = a registered identifier was carried. matched = a shipping classifier
 // claimed it. Either makes a device evidence-bearing and therefore protected from eviction.
-static void note(uint8_t last, int rssi, uint8_t vendorMask, bool matched, uint32_t now) {
+static void note(uint8_t last, int rssi, uint32_t vendorMask, bool matched, uint32_t now) {
     uint8_t m[6]; mac6(m, last);
     acabMarkNote(&gT, m, rssi, "", vendorMask, 0, matched, matched ? 3 : 0xFF, now, -70);
 }
@@ -104,6 +104,24 @@ int main() {
     chkInt("a weak solicit-only device still earns a row", acabMarkListedMacs(&gT), 1);
     chkInt("  ^ recorded as solicitation", gRec[0].solicitMask, 0x01);
     chkInt("  ^ and NOT as vendor confirmation", gRec[0].vendorMask, 0x00);
+    chkTrue("accounted", acabMarkAccounted(&gT));
+
+    // The masks are one bit per VENDOR_BLE_ID row (vendor_capture.h) and that table grew past
+    // eight rows on 2026-11-30. With the old uint8_t parameters and fields a row above bit 7
+    // arrived here as zero: no evidence, so a weak device carrying it earned no row at all.
+    printf("\n-- identifier bits above 7 are stored, on both masks --\n");
+    acabMarkReset(&gT, 4500);
+    note(0x31, -90, 1u << 22, false, 4500);
+    chkInt("a weak device with only a high vendor bit earns a row", acabMarkListedMacs(&gT), 1);
+    chkTrue("  ^ and the bit is stored intact", gRec[0].vendorMask == (1u << 22));
+    note(0x31, -90, 1u << 9, false, 4510);
+    chkTrue("  ^ a second high bit ORs in beside it",
+            gRec[0].vendorMask == ((1u << 22) | (1u << 9)));
+    { uint8_t m[6]; mac6(m, 0x32);
+      acabMarkNote(&gT, m, -90, "", 0, 1u << 22, false, 0xFF, 4520, -70); }
+    chkInt("a weak device with only a high solicit bit earns a row", acabMarkListedMacs(&gT), 2);
+    chkTrue("  ^ and the solicit bit is stored intact",
+            gRec[1].solicitMask == (1u << 22) && gRec[1].vendorMask == 0);
     chkTrue("accounted", acabMarkAccounted(&gT));
 
     printf("\n-- a closed window ignores everything --\n");

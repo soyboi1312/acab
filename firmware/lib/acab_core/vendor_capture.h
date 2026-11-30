@@ -59,7 +59,33 @@
 // outside that pair would have landed in the Motorola table and inflated moto_ble - the one
 // counter whose ZERO is currently a result worth quoting. The group is stated per row now, so the
 // routing cannot go wrong by accident.
-enum VendorGroup : uint8_t { VG_AXON = 0, VG_MOTO = 1, VG_PCAM = 2, VG_N = 3 };
+//
+// A GROUP IS ONE QUESTION, with one counter and one table, not one vendor. The three added on
+// 2026-11-30 each bundle several registrants that would ship in the same category, because a
+// group per registrant would mean a counter per registrant and the row tag already separates them
+// on every [vendor] line:
+//   VG_TRK   tracker makers' own SIG numbers: Chipolo, and the GPS-tracker OEMs
+//   VG_WEAR  wearable recorders and camera glasses
+//   VG_CAM   cloud-camera vendors
+// The numeric ORDER is the slot priority (acabVendorSlotGroup takes the lowest group present), so
+// a new group goes at the end unless it should outrank an existing one. The group mask is a
+// uint8_t with one bit per group, which is what the VG_N static_assert below is for.
+//
+// HELD BACK, by owner decision 2026-11-30: the DULT service-data UUID 0xFCB2. It would need its
+// own group, and it is high-volume on rotating addresses, so its table would overflow on any
+// town drive and its tags would hold protected rows in the 24-row marker window beside the Axon
+// visit the capture is for. docs/signatures.md ("Held back: DULT") carries the reasoning.
+enum VendorGroup : uint8_t {
+    VG_AXON = 0, VG_MOTO = 1, VG_PCAM = 2, VG_TRK = 3, VG_WEAR = 4, VG_CAM = 5, VG_N = 6
+};
+static_assert(VG_N <= 8, "acabVendorGroupMask returns one bit per VendorGroup in a uint8_t");
+
+// One bit per VENDOR_BLE_ID row. EVERY carrier of a hit or solicitation mask uses this type, so
+// the width is set in one place. The exception is mark_table.h, which acab_scanner.cpp includes
+// OUTSIDE its capture guard and which therefore cannot include this header: its two fields and
+// acabMarkNote's two parameters are plain uint32_t. acab_scanner.cpp static_asserts that the
+// fields are at least this wide, and test_mark_table.cpp pushes a high bit through the parameters.
+typedef uint32_t AcabVendorMask;
 
 struct VendorBleId {
     uint8_t     kind;    // 0 = manufacturer company ID (AD 0xFF), 1 = 16-bit service UUID
@@ -135,13 +161,52 @@ static constexpr VendorBleId VENDOR_BLE_ID[] = {
     //   src: own field capture, extracted to
     //        docs/captures/vendor-cid-087f-2026-09-04.txt
     { 0, 0x087F, "PCAM-CID", VG_PCAM },
+    // --- Added 2026-11-30 from an external registry review: NOT ONE OF THE ROWS BELOW HAS BEEN
+    // HEARD ON THE AIR. Each was looked up that day in the SIG's own company_identifiers.yaml and
+    // member_uuids.yaml, and the trailing comment is the registrant string exactly as listed. A
+    // registry row says who HOLDS a number, not that any product TRANSMITS it, and it never says
+    // which product. Which products these registrants sell is the review's attribution, not the
+    // registry's; the capture exists to find out, and a ZERO beside a known unit is a result.
+    //
+    // TAGS STAY AT 8 CHARACTERS OR FEWER. The [vendor] line's packet= and seen= buffers budget 14
+    // bytes for each ",tag:XXXX" entry (acab_scanner.cpp), which is an 8-character tag; a longer
+    // one is cut mid-entry. test_vendor_capture.cpp pins the length.
+    //
+    // VG_TRK. Chipolo's own-network tags, and the manufacturers behind cellular GPS trackers. The
+    // 2026-08-05 registry pass in docs/signatures.md looked up six RETAIL tracker brands and found
+    // no registration; these are OEMs, which is a different list. What it changes for a bench day
+    // is what to look for: a company ID in manufacturer data, not only a name or a UUID. Many of
+    // these units may carry no BLE at all.
+    { 0, 0x08C3, "CHIP-CID", VG_TRK },    // CHIPOLO d.o.o.
+    { 1, 0xFE65, "CHIP-SVC", VG_TRK },    // CHIPOLO d.o.o.
+    { 1, 0xFE33, "CHIP-SVC", VG_TRK },    // CHIPOLO d.o.o.
+    { 0, 0x0E61, "QUEC-CID", VG_TRK },    // Queclink Wireless Solutions Co., Ltd.
+    { 0, 0x0FC3, "JIMI-CID", VG_TRK },    // Shenzhen Jimi loT Co.,Ltd (the list spells it "loT")
+    // The registrant is the Teltonika company, not a telematics-only arm, so this row cannot by
+    // itself tell a vehicle tracker from any other Teltonika product.
+    { 0, 0x089A, "TELT-CID", VG_TRK },    // Private limited company "Teltonika"
+    { 0, 0x064F, "DGMT-CID", VG_TRK },    // Digital Matter Pty Ltd
+    { 0, 0x0275, "GEOT-CID", VG_TRK },    // Geotab
+    // VG_WEAR. Even Realities (0x10F9) is left out on purpose: the review lists its glasses as
+    // display-only, with no camera.
+    { 0, 0x0FB2, "PLAU-CID", VG_WEAR },   // PLAUD Inc.
+    { 0, 0x0A67, "SHEX-CID", VG_WEAR },   // Beijing SuperHexa Century Technology CO. Ltd
+    // VG_CAM. Both vendors' MAC prefixes are a Wi-Fi matter (Verkada's ships in
+    // netcam_signatures.h); these are the MAC-independent BLE numbers, and they may be on the air
+    // only during setup. The home-camera registrants (Arlo, SimpliSafe, Vivint, Wyze, Nest) are
+    // left out of this batch: they sell far more than cameras and would fill the table.
+    { 1, 0xFD3B, "VERK-SVC", VG_CAM },    // Verkada Inc.
+    { 1, 0xFD3A, "VERK-SVC", VG_CAM },    // Verkada Inc.
+    { 1, 0xFC2C, "VERK-SVC", VG_CAM },    // Verkada Inc.
+    { 0, 0x075D, "RHOM-CID", VG_CAM },    // RHOMBUS SYSTEMS, INC.
+    { 1, 0xFDA9, "RHOM-SVC", VG_CAM },    // Rhombus Systems, Inc.
 };
 #define VENDOR_BLE_ID_N (sizeof(VENDOR_BLE_ID) / sizeof(VENDOR_BLE_ID[0]))
 
 // EVERY ROW'S GROUP IS BELOW VG_N, enforced at compile time. The ingest site in acab_scanner.cpp
 // indexes its gVendorTab[VG_N] with acabVendorSlotGroup's answer and relies on this: a row whose
 // group were VG_N would make acabVendorGroupMask set a bit no table owns, acabVendorSlotGroup
-// would return VG_N, and the scanner would index one past a three-entry array inside the scan
+// would return VG_N, and the scanner would index one past the end of that array inside the scan
 // task, mid-drive. The typed field already rejects a bare integer; this rejects VG_N itself. One
 // recursive return rather than a loop because the Arduino-ESP32 core builds the S3 envs at
 // -std=gnu++11, where a constexpr function is a single return statement; the host suite compiles
@@ -154,26 +219,28 @@ static_assert(acabVendorGroupsInRange(0),
               "every VENDOR_BLE_ID row must name a VendorGroup below VG_N: the scanner indexes "
               "gVendorTab[VG_N] with it");
 
-// THE HIT MASK IS A uint8_t EVERYWHERE, so a ninth row would shift straight out of every carrier
-// and read as no hit at all, silently. The named fields are only where it comes to REST -
-// AcabVendorRec::hits here, and AcabMarkRec::vendorMask / ::solicitMask in mark_table.h - and
-// widening those three alone is not enough, because the mask is a uint8_t at every carrier
-// between them, including: AcabVendorScanCtx::mask and ::solicit, and the (uint8_t)(1u << k)
-// casts the two callbacks below write through; the out-params of acabVendorScanAdv; the `hit`
-// parameter of acabVendorGroupMask; at the ingest site in acab_scanner.cpp both the block-scoped
-// `hit`/`sol` and the function-scoped `vendorHit`/`vendorSol` the marker window is fed from; the
-// scanner's file-static markNote wrapper; the acabMarkNote parameters in mark_table.h; and the
-// host tests' own locals. No build here carries -Wconversion (platformio.ini sets none, and
-// tools/host-tests/run.sh compiles with -Wall alone), so a carrier missed while widening narrows
-// silently and drops the ninth bit somewhere between the scan and the mark table. Widen the
-// whole path, or stop at eight. Treat this list as a starting point and the grep as the checklist:
+// THE HIT MASK IS ONE BIT PER ROW, so a row past its width would shift straight out of every
+// carrier and read as no hit at all, silently. It was a uint8_t until 2026-11-30, which capped
+// the table at eight rows; the ninth row forced the widening to AcabVendorMask (32 bits).
+//
+// A NARROW CARRIER ANYWHERE DROPS THE HIGH BITS, and no build here would say so: none carries
+// -Wconversion (platformio.ini sets none, and tools/host-tests/run.sh compiles with -Wall alone).
+// The mask travels from the two callbacks below, through acabVendorScanAdv's out-params, the
+// `hit` parameter of acabVendorGroupMask and the mask parameters of acabVendorShouldEmit, into
+// AcabVendorRec::hits; and at the ingest site in acab_scanner.cpp through the block-scoped
+// `hit`/`sol`, the function-scoped `vendorHit`/`vendorSol`, and the file-static markNote wrapper
+// into acabMarkNote and AcabMarkRec::vendorMask / ::solicitMask in mark_table.h. The host suites
+// push a bit above 7 through every one of those they can reach (test_vendor_capture.cpp,
+// test_mark_table.cpp). The ingest site is not host-compiled, so after touching it run
 //     grep -n 'uint8_t.*\(hit\|sol\|[Mm]ask\)\|vendorHit\|vendorSol' vendor_capture.h mark_table.h acab_scanner.cpp
-// The static_assert is what stops a ninth row from being added quietly; it is evaluated by the
-// host suite as well as by a capture build, which is the point of this header.
-static_assert(VENDOR_BLE_ID_N <= 8,
-              "VENDOR_BLE_ID is indexed by a uint8_t bitmask (AcabVendorRec::hits, "
-              "AcabMarkRec::vendorMask/solicitMask, and the whole scan/ingest carry path); "
-              "widen those before adding a ninth row");
+// and read every line it prints. The only uint8_t ones left should be acabVendorGroupMask's
+// return and acabVendorSlotGroup (the per-GROUP mask, a uint8_t on purpose), the scanner's
+// `groups` local that holds it, and the unrelated ALPR address masks. A thirty-third row needs a
+// wider typedef, wider mark_table.h fields, and the `1u << k` shifts in this header and the
+// scanner made to match.
+static_assert(VENDOR_BLE_ID_N <= sizeof(AcabVendorMask) * 8,
+              "VENDOR_BLE_ID is indexed by an AcabVendorMask bitmask, one bit per row; widen the "
+              "typedef, the mark_table.h fields and the 1u << k shifts before adding more rows");
 
 /// One captured MAC's running tally. Owned by the scanner's per-group tables; declared here so the
 /// reservation decision below can be exercised without them.
@@ -181,7 +248,7 @@ struct AcabVendorRec {
     uint8_t  mac[6];
     uint32_t n;
     int8_t   best;
-    uint8_t  hits;        // bitmask over VENDOR_BLE_ID, accumulated from the packets routed to THIS
+    AcabVendorMask hits;  // bitmask over VENDOR_BLE_ID, accumulated from the packets routed to THIS
                           // table (GROUP ROUTING below): identifiers a device sends in separate
                           // packets that route to different groups land in different rows
     uint32_t firstMs;
@@ -209,26 +276,28 @@ struct AcabVendorRec {
 // It is still worth recording. "Something here was looking for an Axon service" is a real
 // observation, and near a confirmed device the two together are more informative than either. It
 // just never counts as vendor-confirmed, and it is rendered on its own axis.
-struct AcabVendorScanCtx { uint8_t mask; uint8_t solicit; };
+struct AcabVendorScanCtx { AcabVendorMask mask; AcabVendorMask solicit; };
 
 inline void acabVendorUuidCb(uint16_t u, uint8_t adType, void* ctx) {
     AcabVendorScanCtx* c = (AcabVendorScanCtx*)ctx;
     for (size_t k = 0; k < VENDOR_BLE_ID_N; k++) {
         if (VENDOR_BLE_ID[k].kind != 1 || VENDOR_BLE_ID[k].val != u) continue;
-        if (adType == ACAB_AD_UUID16_SOLICIT) c->solicit |= (uint8_t)(1u << k);
-        else                                  c->mask    |= (uint8_t)(1u << k);
+        if (adType == ACAB_AD_UUID16_SOLICIT) c->solicit |= (AcabVendorMask)(1u << k);
+        else                                  c->mask    |= (AcabVendorMask)(1u << k);
     }
 }
 
 inline void acabVendorCidCb(uint16_t cid, void* ctx) {
     AcabVendorScanCtx* c = (AcabVendorScanCtx*)ctx;
     for (size_t k = 0; k < VENDOR_BLE_ID_N; k++)
-        if (VENDOR_BLE_ID[k].kind == 0 && VENDOR_BLE_ID[k].val == cid) c->mask |= (uint8_t)(1u << k);
+        if (VENDOR_BLE_ID[k].kind == 0 && VENDOR_BLE_ID[k].val == cid)
+            c->mask |= (AcabVendorMask)(1u << k);
 }
 
 /// Bitmask of VENDOR_BLE_ID entries this advert structurally carries, confirmation and
 /// solicitation kept apart.
-inline void acabVendorScanAdv(const uint8_t* adv, size_t len, uint8_t* mask, uint8_t* solicit) {
+inline void acabVendorScanAdv(const uint8_t* adv, size_t len,
+                              AcabVendorMask* mask, AcabVendorMask* solicit) {
     AcabVendorScanCtx c; c.mask = 0; c.solicit = 0;
     acabAdvForEachUuid16(adv, len, acabVendorUuidCb, &c);
     acabAdvForEachCompanyId(adv, len, acabVendorCidCb, &c);
@@ -239,11 +308,11 @@ inline void acabVendorScanAdv(const uint8_t* adv, size_t len, uint8_t* mask, uin
 // GROUP ROUTING
 //
 // DECIDED PER ADVERT, from the identifiers THAT PACKET carries. Every group the packet names is
-// COUNTED (the per-advert gVendorAxon / gVendorMoto / gVendorPcam counters in acab_scanner.cpp,
-// printed as axon_ble / moto_ble / pcam_ble on the wifi_diag line), and the packet is then slotted
-// into ONE table, the lowest-numbered group present. So one advert carrying two groups'
-// identifiers bumps both counters and takes at most one slot, and a Motorola-only or PCAM-only
-// advert never touches the Axon table.
+// COUNTED (the per-advert, per-group gVendorAdv counters in acab_scanner.cpp, printed as
+// axon_ble / moto_ble / pcam_ble / trk_ble / wear_ble / cam_ble on the wifi_diag line), and the
+// packet is then slotted into ONE table, the lowest-numbered group present. So one advert carrying
+// two groups' identifiers bumps both counters and takes at most one slot, and an advert with no
+// Axon identifier never touches the Axon table.
 //
 // WHAT THIS DOES NOT ENFORCE: one row per DEVICE. Nothing here or at the ingest site looks a MAC
 // up across tables before slotting it, so the table an advert reaches depends on its lowest group
@@ -265,7 +334,7 @@ inline void acabVendorScanAdv(const uint8_t* adv, size_t len, uint8_t* mask, uin
 // per-advert counter, which this routing keeps honest packet by packet.
 
 /// Bit per VendorGroup: which groups this hit mask names at all. Drives the per-group counters.
-inline uint8_t acabVendorGroupMask(uint8_t hit) {
+inline uint8_t acabVendorGroupMask(AcabVendorMask hit) {
     uint8_t g = 0;
     for (size_t k = 0; k < VENDOR_BLE_ID_N; k++)
         if (hit & (1u << k)) g |= (uint8_t)(1u << VENDOR_BLE_ID[k].group);
@@ -285,7 +354,7 @@ inline uint8_t acabVendorSlotGroup(uint8_t groupMask) {
 // ---------------------------------------------------------------------------------------------
 // PER-MAC RESERVATION
 //
-// SEPARATE TABLES PER VENDOR, because a shared one is not neutral. Motorola rides along in this
+// SEPARATE TABLES PER GROUP, because a shared one is not neutral. Motorola rides along in this
 // capture for free in CPU terms, but not in SLOTS: twelve Motorola radios at a station car park
 // would fill a shared table and the Axon device the trip was made for would never get a row. Axon
 // is the first validation target, so it gets its own reservation and cannot be starved by traffic
@@ -342,7 +411,7 @@ inline AcabVendorRec* acabVendorFind(AcabVendorRec* rec, size_t n, const uint8_t
 // operator marker that a normal drive does not have. Co-occurrence per device is the single
 // product this capture build exists to produce, so a change to the mask emits.
 //
-// THE EXTRA LINES ARE BOUNDED AT ONE PER IDENTIFIER PER ROW, eight on today's table, for the whole
+// THE EXTRA LINES ARE BOUNDED AT ONE PER IDENTIFIER PER ROW, VENDOR_BLE_ID_N at most, for the whole
 // boot: `hits` only ever gains bits (the ingest site ORs, nothing clears it, and acabVendorFind
 // never evicts a row), so it can change at most VENDOR_BLE_ID_N times. A parked radio re-sending
 // the same identifier at advert rate changes nothing and stays throttled, which is what the
@@ -366,7 +435,7 @@ inline AcabVendorRec* acabVendorFind(AcabVendorRec* rec, size_t n, const uint8_t
 // (VENDOR_LOG_EVERY_MS in acab_scanner.cpp, which also owns the separate TABLE FULL throttle on
 // its own stamp). The subtraction is unsigned on purpose: it stays correct across the millis()
 // wrap, which a signed comparison would get wrong once every 49.7 days of uptime.
-inline bool acabVendorShouldEmit(uint32_t n, uint8_t hitsBefore, uint8_t hitsAfter,
+inline bool acabVendorShouldEmit(uint32_t n, AcabVendorMask hitsBefore, AcabVendorMask hitsAfter,
                                  uint32_t nowMs, uint32_t lastLogMs, uint32_t everyMs) {
     return n == 1                                  // first sighting of this MAC in this table
         || hitsAfter != hitsBefore                 // the row learned an identifier: render it

@@ -41,8 +41,11 @@ struct AcabMarkRec {
     char     name[ACAB_MARK_NAME_LEN];
     uint32_t n;             // observations attributed to THIS row
     int8_t   best;
-    uint8_t  vendorMask;    // CONFIRMED vendor identifiers (AD 0x02/0x03/0x16 UUIDs and 0xFF company IDs)
-    uint8_t  solicitMask;   // SOLICITED (AD 0x14): a request FOR a service, not vendor evidence
+    // Both masks are one bit per VENDOR_BLE_ID row (vendor_capture.h). uint32_t rather than that
+    // header's AcabVendorMask because acab_scanner.cpp includes this file OUTSIDE its capture
+    // guard and that one only inside it; the scanner static_asserts that these are as wide.
+    uint32_t vendorMask;    // CONFIRMED vendor identifiers (AD 0x02/0x03/0x16 UUIDs and 0xFF company IDs)
+    uint32_t solicitMask;   // SOLICITED (AD 0x14): a request FOR a service, not vendor evidence
     uint8_t  matchedType;   // AcabDeviceType a shipping classifier assigned; 0xFF = none
     uint32_t firstMs, lastMs;
     bool     used;
@@ -70,7 +73,7 @@ static inline void acabMarkReset(AcabMarkTable* t, uint32_t nowMs) {
 /// Offer one observation to the open window. `nearRssi` is the proximity threshold at which a
 /// device with no other evidence still earns a row.
 static inline void acabMarkNote(AcabMarkTable* t, const uint8_t mac[6], int rssi, const char* name,
-                                uint8_t vendorMask, uint8_t solicitMask,
+                                uint32_t vendorMask, uint32_t solicitMask,
                                 bool matched, uint8_t matchedType,
                                 uint32_t nowMs, int nearRssi) {
     if (!t || !t->rec || !t->open) return;

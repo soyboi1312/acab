@@ -1459,7 +1459,8 @@ void loop() {
         // bufen/buf say whether the offline buffer would have caught it while the app was away.
         // The 2026-08-08 drive could not tell those apart: bonds=2 only proves bonds exist.
         Serial.printf("[diag] wifi_diag sent=%lu dropped=%lu app=%d bufen=%d buf=%lu"
-                      " axon_ble=%lu moto_ble=%lu pcam_ble=%lu vendor_macs=%lu vendor_full=%lu"
+                      " axon_ble=%lu moto_ble=%lu pcam_ble=%lu trk_ble=%lu wear_ble=%lu cam_ble=%lu"
+                      " vendor_macs=%lu vendor_full=%lu"
                       " alpr_ble=%lu alpr_wifi=%lu alpr_macs=%lu alpr_full=%lu"
                       "\n",
                       (unsigned long)acabScannerWifiDiagSent(),
@@ -1470,6 +1471,9 @@ void loop() {
                       , (unsigned long)acabScannerVendorAxon()
                       , (unsigned long)acabScannerVendorMoto()
                       , (unsigned long)acabScannerVendorPcam()
+                      , (unsigned long)acabScannerVendorTrk()
+                      , (unsigned long)acabScannerVendorWear()
+                      , (unsigned long)acabScannerVendorCam()
                       , (unsigned long)acabScannerVendorMacs()
                       , (unsigned long)acabScannerVendorFull()
                       , (unsigned long)acabScannerAlprCandidateBleSeen()

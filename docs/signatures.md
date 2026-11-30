@@ -517,6 +517,20 @@ Until that capture happens, the honest public line is that cellular GPS trackers
 detectable** by this hardware, for the same reason as the cellular-backhaul ALPRs above: their
 uplink is LTE, and LTE is not a band this device listens to.
 
+**Addendum 2026-11-30: the OEMs hold Bluetooth SIG numbers, which changes what the bench day
+looks for, not the conclusion.** The pass above looked up six retail brands in an OUI list. An
+external registry review pointed at the manufacturers behind this class instead, and five of them
+hold company identifiers in the SIG's own `company_identifiers.yaml` (pulled 2026-11-30): Queclink
+`0x0E61`, Jimi `0x0FC3`, Teltonika `0x089A`, Digital Matter `0x064F`, Geotab `0x0275`. That these
+five build the retail trackers named above is the review's attribution and was not checked here.
+A SIG company ID rides in manufacturer data, so it is independent of the MAC and of whichever
+module vendor's OUI the unit carries, which is exactly the trap described above. So the scope of
+the bench day widens to **"harvest a name, a UUID or a company ID, or write the not-detectable
+finding"**. All five are capture-only rows now (the tracker-makers group in "Capture-only SIG
+vendor identifiers" below), so a capture build beside a real unit answers it either way. Nothing
+has been heard, nothing ships, and the public line above stands: many of these units may carry no
+Bluetooth at all.
+
 ## Network cameras
 
 ### Vendor-prefix additions (2026-09-01)
@@ -1119,14 +1133,84 @@ Two of these rows graduated on 2026-10-20: shipping builds now also classify `0x
 
 | Vendor group | Exact SIG registrant | Assigned number | Value | Runtime tag |
 |---|---|---|---|---|
-| Axon / TASER | TASER International | company ID | `0x034D` | `AXON-CID` |
-| Axon / TASER | Axon Enterprise | 16-bit service UUID | `0xFC81` | `AXON-SVC` |
-| Axon / TASER | TASER International | 16-bit service UUID | `0xFE6B` | `AXON-SVC` |
-| Axon / TASER | TASER International | 16-bit service UUID | `0xFE6C` | `AXON-SVC` |
+| Axon / TASER | TASER International, Inc. | company ID | `0x034D` | `AXON-CID` |
+| Axon / TASER | Axon Enterprise, Inc. | 16-bit service UUID | `0xFC81` | `AXON-SVC` |
+| Axon / TASER | TASER International, Inc. | 16-bit service UUID | `0xFE6B` | `AXON-SVC` |
+| Axon / TASER | TASER International, Inc. | 16-bit service UUID | `0xFE6C` | `AXON-SVC` |
 | Motorola Solutions | Motorola Solutions | company ID | `0x04EC` | `MOTO-CID` |
 | Motorola Solutions | Motorola Solutions | 16-bit service UUID | `0xFD8E` | `MOTO-SVC` |
-| Motorola Solutions | Motorola Solutions | 16-bit service UUID | `0xFE04` | `MOTO-SVC` |
-| PCAM | see the `0x087F` note below | company ID | `0x087F` | `PCAM-CID` |
+| Motorola Solutions | Motorola Solutions, Inc. | 16-bit service UUID | `0xFE04` | `MOTO-SVC` |
+| PCAM | Phillips Connect Technologies LLC (see the `0x087F` note below) | company ID | `0x087F` | `PCAM-CID` |
+| Tracker makers | CHIPOLO d.o.o. | company ID | `0x08C3` | `CHIP-CID` |
+| Tracker makers | CHIPOLO d.o.o. | 16-bit service UUID | `0xFE65` | `CHIP-SVC` |
+| Tracker makers | CHIPOLO d.o.o. | 16-bit service UUID | `0xFE33` | `CHIP-SVC` |
+| Tracker makers | Queclink Wireless Solutions Co., Ltd. | company ID | `0x0E61` | `QUEC-CID` |
+| Tracker makers | Shenzhen Jimi loT Co.,Ltd | company ID | `0x0FC3` | `JIMI-CID` |
+| Tracker makers | Private limited company "Teltonika" | company ID | `0x089A` | `TELT-CID` |
+| Tracker makers | Digital Matter Pty Ltd | company ID | `0x064F` | `DGMT-CID` |
+| Tracker makers | Geotab | company ID | `0x0275` | `GEOT-CID` |
+| Wearables | PLAUD Inc. | company ID | `0x0FB2` | `PLAU-CID` |
+| Wearables | Beijing SuperHexa Century Technology CO. Ltd | company ID | `0x0A67` | `SHEX-CID` |
+| Cloud cameras | Verkada Inc. | 16-bit service UUID | `0xFD3B` | `VERK-SVC` |
+| Cloud cameras | Verkada Inc. | 16-bit service UUID | `0xFD3A` | `VERK-SVC` |
+| Cloud cameras | Verkada Inc. | 16-bit service UUID | `0xFC2C` | `VERK-SVC` |
+| Cloud cameras | RHOMBUS SYSTEMS, INC. | company ID | `0x075D` | `RHOM-CID` |
+| Cloud cameras | Rhombus Systems, Inc. | 16-bit service UUID | `0xFDA9` | `RHOM-SVC` |
+
+Every registrant string above is as listed in the Bluetooth SIG's own `company_identifiers.yaml`
+and `member_uuids.yaml` (bitbucket.org/bluetooth-SIG/public), pulled 2026-11-30. `Jimi loT` is
+the list's own spelling, with a lowercase L.
+
+**The last 15 rows (tracker makers, wearables, cloud cameras) were added 2026-11-30 from an
+external registry review, and none of them has been heard on the air.** They are the bottom rung
+of the ladder: a registry row says who HOLDS a number, not that any product transmits it, and
+never which product. Which products these registrants sell is the review's attribution, not the
+registry's, and was not checked here. So these rows are questions for a capture, and a zero beside
+a known unit is as much a result as a hit:
+
+- **Tracker makers.** Chipolo's three numbers are, per the review, for its own-network tags; its
+  Find My and Find Hub tags are already matched by the network frames (see BLE trackers below).
+  Queclink, Jimi, Teltonika, Digital Matter and Geotab are, per the review, manufacturers of
+  cellular GPS trackers, which is a different list from the six retail brands the 2026-08-05
+  registry pass looked up (see the rejected GPS-tracker section above). Teltonika's registrant is the company as a whole, not a
+  telematics-only arm, so that row cannot tell a vehicle tracker from another Teltonika product.
+- **Wearables.** PLAUD (the review: wearable audio recorders) and SuperHexa (the review: camera
+  glasses). Even Realities `0x10F9` is registered too and is left out because the review lists its
+  glasses as display-only.
+- **Cloud cameras.** Verkada's and Rhombus's MAC-independent numbers. Verkada's own MAC block
+  already ships as a Wi-Fi row in the network-camera table; a BLE number could reach a camera that
+  is wired on the network side, and may equally be on the air only during setup. The home-camera
+  registrants in the same review (Arlo, SimpliSafe, Vivint, Wyze, Nest) are not in this batch:
+  they sell far more than cameras and would fill the table.
+
+The 11 rows that review itself flagged as resting on a registrant name alone are not used here or
+anywhere else in this file, and its IEEE address blocks are out of scope for this table, which
+carries SIG numbers only.
+
+#### Held back: DULT service data `0xFCB2` (owner decision 2026-11-30)
+
+`0xFCB2` is a known capture candidate that is deliberately NOT a row yet. It is registered to
+Apple Inc. in `member_uuids.yaml`, and the IETF draft `draft-ietf-dult-accessory-protocol-01` (27
+October 2026) uses it for the cross-vendor unwanted-tracking advert: service data (AD type `0x16`)
+under `0xFCB2`, then a one-byte network ID, then a byte whose least significant bit is the
+near-owner bit (1 near-owner, 0 separated), then an optional proprietary payload (Table 1 and
+sections 3.6, 3.7 and 3.9). An accessory MUST send it in separated mode and MAY send it in
+near-owner mode (section 3.3, Figure 1), and its address rotates every 15 minutes near its owner
+and every 24 hours when separated (section 3.5.1). That draft version lists no network ID values;
+its registry section has been removed.
+
+Why it waits. It is a protocol number, not a vendor's, so it needs a group of its own; and by the
+draft's own rules a tag near its owner is a new address every 15 minutes. On a town drive that
+would overflow any table sized like the others, which turns `vendor_full` non-zero for the whole
+capture, and every such tag would hold a protected row in the 24-row marker window beside the Axon
+visit the capture build exists for. The row goes in once that volume is handled (for example by
+keeping it out of the marker window's evidence test, or by slotting only near-owner bit 0).
+`test_vendor_capture.cpp` fails if the row is added before then.
+
+What a capture should settle when it does go in: whether any tag on the air sends it at all
+(nothing opened or captured here shows one; the review reports that second-generation AirTags do),
+the network ID values in use, and whether the near-owner bit reads as the draft says. The eventual
+shipping rule would be the same as Find Hub's `0x41`: match only the separated state.
 
 A SIG assigned number is a better class of evidence than the MAC OUIs most of this file leans on.
 An OUI names whoever made the radio module and is shared across millions of unrelated devices; a
@@ -1156,8 +1240,10 @@ solicitation-only advert is still carried into the marker window and rendered on
 
 Group routing is decided per ADVERT, from the identifiers that packet carries. Every group the
 advert names is counted, and the advert is then slotted into ONE table, the lowest-numbered group
-present (Axon, then Motorola Solutions, then PCAM), so a single packet takes at most one slot and a
-Motorola-only or PCAM-only advert never touches the Axon table. One row per DEVICE is not
+present (Axon, then Motorola Solutions, then PCAM, then tracker makers, wearables and cloud
+cameras), so a single packet takes at most one slot and an advert with no Axon identifier never
+touches the Axon table. The three groups added 2026-11-30 sit last on purpose: none of them can
+take a slot from the vendors the capture was built for. One row per DEVICE is not
 enforced: nothing looks a MAC up across tables before slotting it, so the table an advert reaches
 depends on its lowest group alone. Adverts from one MAC that share a lowest group reach the same
 table and, once the MAC holds a row there, the same row: a company ID in one advert and the same
@@ -1177,8 +1263,11 @@ a heartbeat. The emit decision itself is unaffected, since it tests the mask rat
 lowest groups differ (an Axon identifier in one, only a Motorola one in the next) reach different
 tables, and the MAC holds a row in each of them that
 still had a free slot when it first reached that table, so the `vendor_macs` figure, summed over
-the three tables, counts rows rather than distinct devices. The tables hold 12 (Axon), 8 (Motorola
-Solutions), and 32 (PCAM) distinct MACs,
+every group's table, counts rows rather than distinct devices. Each group also has its own
+per-advert counter on the `wifi_diag` line: `axon_ble`, `moto_ble`, `pcam_ble`, `trk_ble`,
+`wear_ble` and `cam_ble`. The tables hold 12 (Axon), 8 (Motorola
+Solutions), 32 (PCAM), 32 (tracker makers), 8 (wearables) and 8 (cloud cameras) distinct MACs,
+the last three being guesses with no capture behind them yet,
 with no eviction and no ageing, so the first arrivals own a table for the whole boot and a group
 that sees more distinct MACs than it has slots loses the aggregate row for every device after the
 last one that fitted. The PCAM table was widened from 8 to 32 on 2026-09-19: the row matches the
@@ -1218,7 +1307,8 @@ reading a product out of a broadcast string is a mistake this project has alread
 so the name is logged, not believed. And whether a trailer-telematics family belongs in this list
 at all is an open product decision, not a settled one.
 
-src: Bluetooth SIG Assigned Numbers (company identifiers + 16-bit UUIDs); own field capture, with
+src: Bluetooth SIG Assigned Numbers (`company_identifiers.yaml` and `member_uuids.yaml`, pulled
+2026-11-30); `draft-ietf-dult-accessory-protocol-01` for the DULT note; own field capture, with
 the `0x087F` working notes in `docs/captures/vendor-cid-087f-2026-09-04.txt`. The table, the
 identifier scan, the confirmation-versus-solicitation split, the group routing, and the per-MAC
 reservation are host-tested in `firmware/tools/host-tests/test_vendor_capture.cpp`. The ingest site
