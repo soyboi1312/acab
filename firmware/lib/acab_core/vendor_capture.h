@@ -126,9 +126,9 @@ static constexpr VendorBleId VENDOR_BLE_ID[] = {
     // same population advertises PCTGW_83955, which reads as Phillips Connect Technologies
     // GateWay. Phillips Connect sells trailer telematics - smart-trailer gateways, cargo sensors
     // and trailer cameras - and the other name families in the population (CFQU*, GV*, W26466,
-    // F11123) are consistent with fleet-asset hardware. The resolution is from an external
-    // registry; no copy of the SIG list exists in this repo, so re-confirm it against the
-    // assigned-numbers list before this row is promoted anywhere out of capture. WHETHER A
+    // F11123) are consistent with fleet-asset hardware. Re-confirmed 2026-11-30 against the SIG's
+    // own company_identifiers.yaml (bitbucket.org/bluetooth-SIG/public): 0x087F is "Phillips
+    // Connect Technologies LLC". No copy of that list is kept in this repo. WHETHER A
     // TRAILER-TELEMATICS FAMILY BELONGS IN THIS LIST AT ALL IS AN OPEN PRODUCT QUESTION.
     //
     // "PCAM" is a vendor-chosen advertised name and that is ALL it is. Keep the string out of any
