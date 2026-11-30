@@ -3073,8 +3073,11 @@ struct DeviceView: View {
     }
 
     /// One row of the watched or the muted list. `mutedScope` nil = a starred row; a muted row
-    /// passes its `scopeLabel`, which shows as the third line.
-    private func managedRow(label: String, mac: String, mutedScope: String?) -> some View {
+    /// passes its `scopeLabel`, which shows as the third line. `mac` is the stored entry the
+    /// buttons act on; `address` is the line drawn under the name when it is not that entry (a
+    /// muted drone's rule shows the address it was muted on rather than its id key).
+    private func managedRow(label: String, mac: String, address: String? = nil,
+                            mutedScope: String?) -> some View {
         let muted = mutedScope != nil
         let pillText = muted ? ACABTheme.accentText : ACABTheme.watchTone
         let pillFill = muted ? ACABTheme.tint : ACABTheme.watchTone
@@ -3086,7 +3089,7 @@ struct DeviceView: View {
                     .font(ACABTheme.font(.body, weight: .medium)).foregroundStyle(ACABTheme.text)
                     .lineLimit(1)
                 // MACs are stored lowercased; render uppercase, same as Android.
-                Text(mac.uppercased())
+                Text((address ?? mac).uppercased())
                     .font(ACABTheme.font(.footnote, design: .monospaced)).foregroundStyle(ACABTheme.dim)
                 if let mutedScope {
                     Text(mutedScope.uppercased())
@@ -3144,13 +3147,15 @@ struct DeviceView: View {
             HStack {
                 Kicker("MUTED")
                 Spacer()
-                // The board echoes how many MACs it's suppressing at the source.
-                if let n = ble.status?.ignoreCount, n > 0 {
+                // The board echoes how many entries it's suppressing at the source, shown as
+                // rules: a muted drone is two entries and one row (boardMuteRuleCount).
+                if let n = ble.boardMuteRuleCount, n > 0 {
                     Kicker("\(n) ON BOARD", color: ACABTheme.dim)
                 }
             }
             ForEach(ble.ignored) { dev in
-                managedRow(label: dev.label, mac: dev.mac, mutedScope: dev.scopeLabel)
+                managedRow(label: dev.label, mac: dev.mac, address: dev.droneMac,
+                           mutedScope: dev.scopeLabel)
                 if dev.id != ble.ignored.last?.id { Divider().overlay(ACABTheme.line) }
             }
             if ble.boardOnlyMuteCount > 0 {

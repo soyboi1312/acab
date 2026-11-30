@@ -1698,10 +1698,17 @@ struct DetectionDetailView: View {
     }
 
     private var muteExplanation: String {
-        let base = "Existing log history is kept. Permanent mutes silence the app and beacon. Timed and place mutes are enforced by this phone, so the beacon can still sound."
-        // Not for a row muted by its id: that mute holds across an address change.
-        guard d.idKey == nil, d.addressIsRandomized else { return base }
-        return base + " This device uses a rotating address, so the mute may stop matching after the address changes."
+        var text = "Existing log history is kept. Permanent mutes silence the app and beacon. Timed and place mutes are enforced by this phone, so the beacon can still sound."
+        // Both caveats are about the entry this mute will write, not about the row: see
+        // muteEntryCaveats. TWIN: android DetailScreen.kt ScopedMuteDialog, identical strings.
+        let caveats = muteEntryCaveats(for: d, replacing: muteRule)
+        if caveats.boardNeedsUpdate {
+            text += " A beacon on firmware 2.2.4 or older can't mute a body cam by its serial number, so it keeps sounding for this one until you update it."
+        }
+        if caveats.addressRotates {
+            text += " This device uses a rotating address, so the mute may stop matching after the address changes."
+        }
+        return text
     }
 
     /// A refused mute names the guard that refused it (BLEManager.muteRefusal, ignoreDevice's

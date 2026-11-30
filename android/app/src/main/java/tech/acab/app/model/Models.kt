@@ -335,6 +335,16 @@ data class Detection(
     /** Single-entry form of the same rule, for editing the lists. */
     fun matchesEntry(entry: String): Boolean = entry == mac.lowercase() || entry == idKey
 
+    /** What this row's phone alerts are posted, withdrawn and rate-limited under (the notification
+     *  id and cooldown in DetectionNotifier, the haptic cooldown in AcabBleManager). A body cam
+     *  sent with its serial uses its id key, because its address may be shared: per address, one
+     *  cam's cooldown swallowed another's alert and muting one withdrew another's. Everything else
+     *  stays on the address. A drone does on purpose: its first frames at an address arrive before
+     *  its ID does, as a row keyed on that address, and under the id key the row that then carries
+     *  the ID would alert a second time for the same aircraft.
+     *  TWIN: Detection.alertKey in the iOS Detection.swift. */
+    val alertKey: String get() = if (type == DeviceType.BODY_CAM) listKey else mac.lowercase()
+
     /** A short "as of" string for the age of the fix behind the row's coordinate (live rows
      *  included, see [gpsAgeSec]): "45s", "5m", "2h", "1d". null when there's no
      *  coordinate, or the fix was fresh (under 30s - treat as now). Tier breakpoints mirror

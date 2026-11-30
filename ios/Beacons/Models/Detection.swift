@@ -543,6 +543,16 @@ extension Detection {
 
     /// Single-entry form of the same rule, for editing the lists.
     func matchesEntry(_ entry: String) -> Bool { entry == loweredMac || entry == idKey }
+
+    /// What this row's phone alerts are posted, withdrawn and rate-limited under (the notification
+    /// identifier and cooldown in DetectionNotifier, the haptic cooldown in BLEManager). A body cam
+    /// sent with its serial uses its id key, because its address may be shared: per address, one
+    /// cam's cooldown swallowed another's alert and muting one withdrew another's. Everything else
+    /// stays on the address. A drone does on purpose: its first frames at an address arrive before
+    /// its ID does, as a row keyed on that address, and under the id key the row that then carries
+    /// the ID would alert a second time for the same aircraft.
+    /// TWIN: Detection.alertKey in the Android Models.kt.
+    var alertKey: String { type == .axonBodyCam ? listKey : loweredMac }
 }
 
 // Hashable by id, so the log can use lazy value-based navigation (NavigationLink(value:) +

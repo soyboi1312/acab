@@ -5,8 +5,9 @@
 // under another address alerted again, and muting one body cam on a shared address silenced every
 // cam on it. A muted device that sounds is the defect this project ranks above a crash.
 //
-// The apps derive the same 6-byte key from the `id` they are sent and push it on the `ignore` list,
-// so the KEY BYTES below are a cross-platform contract. The same two vectors are pinned in
+// The apps derive the same 6-byte key from the `id` they are sent and push it on the `ignore` list
+// (for a drone together with the address it was muted on, see the last "muted" block), so the KEY
+// BYTES below are a cross-platform contract. The same two vectors are pinned in
 // ios/BeaconsTests/MuteAndNearbyPolicyTests.swift and android MuteIdentityTest.kt; change one and
 // the other two must move with it.
 #include "../../lib/acab_core/dedup_key.h"
@@ -40,10 +41,21 @@ typedef std::vector<std::array<uint8_t, 6>> IgnoreList;
 static void push(IgnoreList& list, const uint8_t e[6]) {
     std::array<uint8_t, 6> a; memcpy(a.data(), e, 6); list.push_back(a);
 }
-// What the app does when the user mutes a row: push the row's dedup key (the MAC when it has no id).
-static void mute(IgnoreList& list, const AcabDetection& d) {
+// Put ONE entry on the list: the row's dedup key (the MAC when it has no id). This is the key rule
+// in isolation, which is the whole of what an app sends for a body cam. It is NOT the whole of what
+// an app sends for a drone: that list also carries the drone's address, and muteDroneAsTheAppsDo
+// below builds it. The blocks that use this helper state properties of the key entry alone.
+static void pushKey(IgnoreList& list, const AcabDetection& d) {
     uint8_t scratch[6];
     push(list, acabDedupKey(d, scratch));
+}
+// The list an app sends when the user mutes a drone: its id key, then the address it had when it
+// was muted (boardMuteEntries in the apps). Firmware that predates the key rule matched the MAC
+// only, so the second entry is what such a board acts on; that firmware is not in this tree, so
+// nothing here tests it.
+static void muteDroneAsTheAppsDo(IgnoreList& list, const AcabDetection& d) {
+    pushKey(list, d);
+    push(list, d.mac);
 }
 // handleDetection's drop, through the production rule. `asked` counts membership tests.
 static bool dropped(const IgnoreList& list, const AcabDetection& d, int* asked = nullptr) {
@@ -80,26 +92,48 @@ int main() {
     chk("an id on any other type is not an identity",
         keyText(det(ACAB_FLOCK_CAMERA, macA, "1581F5FKD229C00A1234")) == "60:60:1f:11:22:33", true);
 
-    printf("\n=== muted by id ===\n");
+    printf("\n=== the id key entry, alone ===\n");
     {
         IgnoreList list;
-        mute(list, det(ACAB_DRONE, macA, "1581F5FKD229C00A1234"));
-        chk("a muted drone is dropped under the address it was muted on",
+        pushKey(list, det(ACAB_DRONE, macA, "1581F5FKD229C00A1234"));
+        chk("an id key drops its drone under the address it was heard on",
             dropped(list, det(ACAB_DRONE, macA, "1581F5FKD229C00A1234")), true);
         chk("muted by id survives a MAC change",
             dropped(list, det(ACAB_DRONE, macB, "1581F5FKD229C00A1234")), true);
-        chk("another drone on the muted drone's old address still alerts",
+        chk("an id key does not cover another id heard on the same address",
             dropped(list, det(ACAB_DRONE, macA, "1581F5FKD229C00A9999")), false);
-        chk("a different device on that address still alerts",
+        chk("an id key does not cover a row with no id on the same address",
             dropped(list, det(ACAB_FLOCK_CAMERA, macA, nullptr)), false);
+        chk("nor the drone's own frames heard before its id (a row keyed on the MAC)",
+            dropped(list, det(ACAB_DRONE, macB, nullptr)), false);
     }
     {
+        // A body cam is sent as its key alone, so this IS what the board holds after a cam mute.
         IgnoreList list;
-        mute(list, det(ACAB_AXON_BODYCAM, shared, "X6039A7K2"));
+        pushKey(list, det(ACAB_AXON_BODYCAM, shared, "X6039A7K2"));
         chk("the muted body cam is dropped",
             dropped(list, det(ACAB_AXON_BODYCAM, shared, "X6039A7K2")), true);
         chk("a second cam on the same shared address still alerts",
             dropped(list, det(ACAB_AXON_BODYCAM, shared, "X6039A7K3")), false);
+    }
+
+    printf("\n=== a muted drone, as the apps send it: id key + address ===\n");
+    {
+        IgnoreList list;
+        muteDroneAsTheAppsDo(list, det(ACAB_DRONE, macA, "1581F5FKD229C00A1234"));
+        chk("the list holds two entries for the one drone", list.size() == 2, true);
+        chk("the drone is dropped at the address it was muted on",
+            dropped(list, det(ACAB_DRONE, macA, "1581F5FKD229C00A1234")), true);
+        chk("and at a new address, once a frame there carries its id",
+            dropped(list, det(ACAB_DRONE, macB, "1581F5FKD229C00A1234")), true);
+        chk("its frames heard before its id are dropped at the muted address",
+            dropped(list, det(ACAB_DRONE, macA, nullptr)), true);
+        chk("but not at a new address, until the id is heard there",
+            dropped(list, det(ACAB_DRONE, macB, nullptr)), false);
+        chk("everything else heard from the muted address is dropped too",
+            dropped(list, det(ACAB_FLOCK_CAMERA, macA, nullptr)), true);
+        chk("including another drone that later uses that address",
+            dropped(list, det(ACAB_DRONE, macA, "1581F5FKD229C00A9999")), true);
     }
 
     printf("\n=== muted by MAC (every list an app pushed before this rule) ===\n");

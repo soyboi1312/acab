@@ -1191,7 +1191,9 @@ fun LogScreen(
                 onIgnore = {
                     val toIgnore = detections.filter { it.id in selected }
                     val refused = ble.ignoreDevices(toIgnore)
-                    val requested = toIgnore.map { it.mac.lowercase() }.distinct().size
+                    // Per list entry, as ignoreDevices dedupes and refuses: cams on one address
+                    // are separate devices, and per address three of them read "1 device muted".
+                    val requested = toIgnore.mapTo(HashSet()) { it.listKey }.size
                     val muted = (requested - refused).coerceAtLeast(0)
                     val message = if (refused == 0) {
                         "$muted device${if (muted == 1) "" else "s"} muted. Existing history was kept."

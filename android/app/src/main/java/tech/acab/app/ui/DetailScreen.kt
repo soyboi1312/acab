@@ -124,7 +124,9 @@ import tech.acab.app.ble.AcabBleManager
 import tech.acab.app.ble.ConnState
 import tech.acab.app.ble.MuteRefusal
 import tech.acab.app.ble.MuteRuleStatus
+import tech.acab.app.ble.MuteEntryCaveats
 import tech.acab.app.ble.MuteScope
+import tech.acab.app.ble.muteEntryCaveats
 import tech.acab.app.ble.muteRuleFor
 import tech.acab.app.model.Detection
 import tech.acab.app.model.FaqContent
@@ -666,8 +668,9 @@ fun DetailScreen(
                 locationAvailable = freshLocationAvailable,
                 locationPermissionGranted = locationGranted,
                 locationCanRefresh = connectionState == ConnState.READY,
-                // Not for a row muted by its id: that mute holds across an address change.
-                addressRotates = d.idKey == null && d.isRandomAddr,
+                // Both caveats are about the entry this mute will write, not about the row: see
+                // muteEntryCaveats. iOS twin: DetectionDetailView.muteExplanation.
+                caveats = muteEntryCaveats(d, muteRule),
                 error = muteError,
                 onRequestLocation = onRequestLocation,
                 onDismiss = { showMuteOptions = false },
@@ -1950,7 +1953,7 @@ private fun ScopedMuteDialog(
     locationAvailable: Boolean,
     locationPermissionGranted: Boolean,
     locationCanRefresh: Boolean,
-    addressRotates: Boolean,
+    caveats: MuteEntryCaveats,
     error: String?,
     onRequestLocation: () -> Unit,
     onDismiss: () -> Unit,
@@ -1965,7 +1968,14 @@ private fun ScopedMuteDialog(
                     "Existing log history is kept. Permanent mutes silence the app and beacon. Timed and place mutes are enforced by this phone, so the beacon can still sound.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (addressRotates) {
+                // iOS twin: DetectionDetailView.muteExplanation, the same two sentences.
+                if (caveats.boardNeedsUpdate) {
+                    Text(
+                        "A beacon on firmware 2.2.4 or older can't mute a body cam by its serial number, so it keeps sounding for this one until you update it.",
+                        style = MaterialTheme.typography.bodyMedium, color = Acab.warn,
+                    )
+                }
+                if (caveats.addressRotates) {
                     Text(
                         "This device uses a rotating address, so the mute may stop matching after the address changes.",
                         style = MaterialTheme.typography.bodyMedium, color = Acab.warn,
