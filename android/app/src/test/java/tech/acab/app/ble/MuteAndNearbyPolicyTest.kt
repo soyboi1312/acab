@@ -98,12 +98,12 @@ class MuteAndNearbyPolicyTest {
     @Test
     fun historicalWatchedTypeDoesNotBypassCurrentMute() {
         val mac = base.mac
-        assertFalse(activeProjectionIncludes(
-            mac, isCurrentlyWatched = false, activeIgnoredMacs = setOf(mac)))
-        assertTrue(activeProjectionIncludes(
-            mac, isCurrentlyWatched = true, activeIgnoredMacs = setOf(mac)))
-        assertTrue(activeProjectionIncludes(
-            mac, isCurrentlyWatched = false, activeIgnoredMacs = emptySet()))
+        // A row the board typed WATCHED at capture time; only the current list counts.
+        val json = """{"t":8,"s":0,"meth":10,"c":100,"mac":"$mac","rssi":-60,"n":1}"""
+        val row = tech.acab.app.model.Detection.fromWireJson(json, org.json.JSONObject(json))
+        assertFalse(activeProjectionIncludes(row, watched = emptySet(), activeIgnored = setOf(mac)))
+        assertTrue(activeProjectionIncludes(row, watched = setOf(mac), activeIgnored = setOf(mac)))
+        assertTrue(activeProjectionIncludes(row, watched = emptySet(), activeIgnored = emptySet()))
     }
 
     @Test

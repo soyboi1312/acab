@@ -1119,7 +1119,7 @@ struct DetectionsView: View {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .font(ACABTheme.font(.title3))
                         .foregroundStyle(selected ? ACABTheme.tint : ACABTheme.faint)
-                    DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d.mac))
+                    DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d))
                 }
             }
             .buttonStyle(.plain)
@@ -1129,7 +1129,7 @@ struct DetectionsView: View {
             // the bg2 text surface and gets a leading tint bar (a non-text mark) plus the
             // isSelected trait, its spoken form.
             Button { selectedDetail = d } label: {
-                DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d.mac))
+                DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d))
             }
             .buttonStyle(.plain)
             .overlay(alignment: .leading) {
@@ -1144,7 +1144,7 @@ struct DetectionsView: View {
             // DetectionDetailView for every row in the List, so fast-scrolling thousands of
             // rows spiked memory/CPU and crashed the app.
             NavigationLink(value: d) {
-                DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d.mac))
+                DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d))
             }
         }
     }

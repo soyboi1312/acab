@@ -125,6 +125,7 @@ import tech.acab.app.ble.ConnState
 import tech.acab.app.ble.MuteRefusal
 import tech.acab.app.ble.MuteRuleStatus
 import tech.acab.app.ble.MuteScope
+import tech.acab.app.ble.muteRuleFor
 import tech.acab.app.model.Detection
 import tech.acab.app.model.FaqContent
 import tech.acab.app.model.DeviceType
@@ -230,9 +231,9 @@ fun DetailScreen(
     val firstSeenText = timeBasis.primaryText()
         ?: if (approxFirst) APPROX_TIME else relativeAgo(firstSeen, nowMs)
     val watchedList by ble.watched.collectAsState()
-    val isWatched = watchedList.any { it.mac == d.mac.lowercase() }
+    val isWatched = watchedList.any { d.matchesEntry(it.mac) }
     val ignoredList by ble.ignored.collectAsState()
-    val muteRule = ignoredList.firstOrNull { it.mac == d.mac.lowercase() }
+    val muteRule = muteRuleFor(d, ignoredList)
     val connectionState by ble.state.collectAsState()
     val boardStatus by ble.status.collectAsState()   // "focus" present = a camera can have "Find it"
     // Confirm before starring a randomized address: it rotates, so the star may stop matching.
@@ -269,11 +270,13 @@ fun DetailScreen(
     // One watch/star toggle shared by the CONFIRM IT chip and the Watch button.
     val toggleWatch: () -> Unit = {
         if (isWatched) {
-            ble.unwatch(d.mac)
+            ble.unwatch(d)
         } else if (watchedList.size >= WATCH_CAP) {
             showWatchlistFull = true   // cap first, like the manager: say so rather than no-op
-        } else if (d.isRandomAddr) {
-            showRandomWarn = true   // confirm first: a rotating address may stop matching
+        } else if (d.idKey == null && d.isRandomAddr) {
+            // confirm first: a rotating address may stop matching. Not for a row starred by its
+            // id: that star does not depend on the address, so the warning would be false.
+            showRandomWarn = true
         } else {
             ble.watchDevice(d)
         }
@@ -386,7 +389,7 @@ fun DetailScreen(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val onUnmute: () -> Unit = { ble.unignore(d.mac) }
+                val onUnmute: () -> Unit = { ble.unignore(d) }
                 val onMuteOptions: () -> Unit = { showMuteOptions = true }
                 if (actionsStacked) {
                     WatchButton(watched = isWatched, onToggle = toggleWatch, modifier = Modifier.fillMaxWidth())
@@ -663,7 +666,8 @@ fun DetailScreen(
                 locationAvailable = freshLocationAvailable,
                 locationPermissionGranted = locationGranted,
                 locationCanRefresh = connectionState == ConnState.READY,
-                addressRotates = d.isRandomAddr,
+                // Not for a row muted by its id: that mute holds across an address change.
+                addressRotates = d.idKey == null && d.isRandomAddr,
                 error = muteError,
                 onRequestLocation = onRequestLocation,
                 onDismiss = { showMuteOptions = false },

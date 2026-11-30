@@ -309,6 +309,32 @@ data class Detection(
         if ((type == DeviceType.DRONE || type == DeviceType.BODY_CAM) && !rid.isNullOrEmpty()) "${type.raw}:$rid"
         else "${type.raw}:${mac.lowercase()}"
 
+    /** What the mute and watch lists store for a row that carries an id (see [id], the same rows
+     *  and the same condition): the board's dedup key for it, as a MAC-shaped string
+     *  ([detectionIdKey]). null for every row whose identity is its MAC. A plain val for the same
+     *  reason as [id]. TWIN: iOS Detection.idKey. */
+    val idKey: String? =
+        if ((type == DeviceType.DRONE || type == DeviceType.BODY_CAM) && !rid.isNullOrEmpty()) detectionIdKey(rid)
+        else null
+
+    // THE IDENTITY RULE for the mute and watch lists. An entry is a lowercased MAC-shaped string: a
+    // MAC, or the id key of a row that carries an id. A row is on a list when its MAC or its id key
+    // is. A new mute or star stores [listKey], so a drone stays muted across an address change and
+    // one body cam on a shared address is muted or starred without the others; a MAC entry (every
+    // entry stored before this rule) still covers every row heard from that address.
+    // TWINS: acabIgnoreListDrops in firmware dedup_key.h, listKey / isListed(in:) / matchesEntry
+    // on the iOS Detection (Detection.swift).
+
+    /** The entry a new mute or star of this row stores. */
+    val listKey: String get() = idKey ?: mac.lowercase()
+
+    /** Set form, for the per-row and per-packet tests. */
+    fun isListedIn(entries: Set<String>): Boolean =
+        mac.lowercase() in entries || (idKey != null && idKey in entries)
+
+    /** Single-entry form of the same rule, for editing the lists. */
+    fun matchesEntry(entry: String): Boolean = entry == mac.lowercase() || entry == idKey
+
     /** A short "as of" string for the age of the fix behind the row's coordinate (live rows
      *  included, see [gpsAgeSec]): "45s", "5m", "2h", "1d". null when there's no
      *  coordinate, or the fix was fresh (under 30s - treat as now). Tier breakpoints mirror
@@ -1098,3 +1124,21 @@ private fun JSONObject.int16Clamped(key: String): Int {
 fun validCoord(lat: Double?, lon: Double?): Boolean =
     lat != null && lon != null && lat.isFinite() && lon.isFinite() &&
     kotlin.math.abs(lat) <= 90.0 && kotlin.math.abs(lon) <= 180.0 && !(lat == 0.0 && lon == 0.0)
+
+/** The board's dedup key for an id, in the shape the `ignore` and `watch` lists carry: FNV-1a (32
+ *  bit) over the id's bytes, low byte first, then the id's first byte, then the tag byte 0xDD. The
+ *  board applies its mute to this key, so a wrong byte here is a mute the app shows and the board
+ *  never honors: MuteIdentityTest pins the two vectors the firmware host suite test_dedup_key.cpp
+ *  pins.
+ *  TWINS: acabDedupKey in firmware dedup_key.h (the owner of the derivation), detectionIdKey in
+ *  the iOS Detection.swift. */
+internal fun detectionIdKey(id: String): String {
+    val bytes = id.toByteArray(Charsets.UTF_8)
+    var h = 2166136261L.toInt()   // Int arithmetic wraps mod 2^32, which is the hash's own width
+    for (b in bytes) h = (h xor (b.toInt() and 0xFF)) * 16777619
+    return String.format(
+        java.util.Locale.ROOT, "%02x:%02x:%02x:%02x:%02x:dd",
+        h and 0xFF, (h ushr 8) and 0xFF, (h ushr 16) and 0xFF, h ushr 24,
+        (bytes.firstOrNull()?.toInt() ?: 0) and 0xFF,
+    )
+}

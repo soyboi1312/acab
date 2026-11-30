@@ -160,7 +160,7 @@ import tech.acab.app.ble.CombinedUpdateProgress
 import tech.acab.app.ble.DetectionNotifier
 import tech.acab.app.ble.boardFirmwareOutdated
 import tech.acab.app.ble.connectedBoardKind
-import tech.acab.app.ble.isBoardBackedMute
+import tech.acab.app.ble.boardMuteEntries
 import tech.acab.app.ble.muteCoversPowerCues
 import tech.acab.app.ble.renderBoardCopy
 import tech.acab.app.ble.unrepresentedBoardRuleCount
@@ -1573,9 +1573,11 @@ internal fun DeviceScreen(
         else -> "BOTH OFF"
     }
     val ledKicker = if (lightsOut) "LIGHTS OUT" else "HEARTBEAT ON"
+    // The board's count is of entries, and a muted drone is two of them (boardMuteEntries).
+    val localBoardEntries = remember(ignored) { boardMuteEntries(ignored).size }
     val boardOnlyMuteCount = unrepresentedBoardRuleCount(
         boardCount = currentStatus?.ignoreCount ?: 0,
-        localBoardBackedCount = ignored.count(::isBoardBackedMute),
+        localBoardBackedCount = localBoardEntries,
     )
     val boardWatchCopy = currentStatus?.watchCount?.let { "$it ON BOARD" } ?: "BOARD N/A"
     val managedKicker = buildString {
