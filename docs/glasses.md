@@ -81,7 +81,9 @@ Registrant-string notes worth keeping straight:
   advertise under this shared ID or under a silicon-vendor ID, so a hit here is not
   glasses-specific.
 - A full grep of the registry returns **no** entry containing "RayNeo," so there is no clean
-  glasses-only detector for RayNeo. It inherits TCL `0x0BC6` or a chipset-vendor ID.
+  glasses-only detector for RayNeo. It inherits TCL `0x0BC6` or a chipset-vendor ID. (Still true
+  of the Bluetooth SIG lists on 2026-11-30. The IEEE address registry is a different list, and
+  RayNeo does hold a block there; see the RayNeo note in [signatures.md](signatures.md).)
 
 ## The Meta Quest false positive, and why we gate it
 

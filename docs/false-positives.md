@@ -39,9 +39,9 @@ record the assigned number, the runtime tag, and where the evidence lives.
   environments alone, so it created no detection and no alert; it is logged here
   because the question it was added to answer ("who makes this family?") came back
   with an answer that is not a camera vendor. The advertised name `PCAM_*` is a
-  vendor-chosen label and is not evidence of a camera. The registrant resolution is
-  from an external copy of the SIG list and has to be re-confirmed against the
-  assigned-numbers list before the row is quoted anywhere else.
+  vendor-chosen label and is not evidence of a camera. The registrant (Phillips
+  Connect Technologies LLC) first came from an external copy of the SIG list and was
+  re-confirmed on 2026-11-30 against the SIG's own `company_identifiers.yaml`.
 - OUI and heuristic changes live in the firmware, so they take effect after a
   reflash from the web flasher, not instantly.
 - `FS-100`-style white-label names and a `Flock-Party`-shaped hotspot are structurally

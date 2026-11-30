@@ -119,6 +119,10 @@ when this extract was written; the row comment, acab_version.h's 2.0.8 block, ac
 vendor-counter comment and docs/signatures.md have all since been updated to name Phillips
 Connect Technologies with this same re-confirm caveat, so none of them still calls the family
 unattributed.
+UPDATE 2026-11-30: re-confirmed. The SIG's own company_identifiers.yaml
+(bitbucket.org/bluetooth-SIG/public, pulled that day) lists 0x087F as Phillips Connect
+Technologies LLC. The re-confirm caveat is lifted in vendor_capture.h, docs/signatures.md and
+docs/false-positives.md. The registry still says only who holds the number, not what the devices are.
 Separately: "PCAM" is a vendor-chosen advertised name and is not evidence of a camera. A name string
 costs a vendor nothing to pick, this project has already paid once for reading a product out of a
 broadcast label, and trailer telematics is a better fit for the observed data than any imaging

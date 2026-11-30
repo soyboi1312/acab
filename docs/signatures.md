@@ -32,7 +32,7 @@ Bulk-OUI mirrors: macaddress.io, maclookup.app, github.com/Ringmast4r/OUI-Master
 | BLE name | substring (literal) | `FS Ext Battery` | ryanohoro |
 | BLE name | prefix + hex-only tail (4 or more digits) | `FS-` + 4 or more hex digits (e.g. `FS-BEC46A`); `FS-100` no longer matches | own field capture (2026-06) |
 | BLE name | prefix, loose | `Flock` | brand string, public |
-| BLE mfg data | company ID | `0x09C8` (Flock's BT module; ryanohoro attributes to XUNTONG; shared silicon, conf 45 = weak-match band) | ryanohoro |
+| BLE mfg data | company ID | `0x09C8` (Flock's BT module per ryanohoro; registered to XUNTONG in the Bluetooth SIG list, checked 2026-11-30; shared silicon, conf 45 = weak-match band) | ryanohoro; Bluetooth SIG `company_identifiers.yaml` |
 | MAC OUI | exact | `B4:1E:52` (Flock Safety, MA-L, reg. 2024-05-09) | IEEE / maclookup.app |
 | WiFi probe-req | OUI, probe-req only | Liteon `24:B2:B9` `F4:6A:DD` `D8:F3:BC` `C0:35:32` (caught over probe requests at a DeFlock-confirmed Falcon site; the capture ties the OUI to the site, not to that camera's radio) | own field capture (2026-06) |
 
@@ -138,9 +138,22 @@ field. Flock is the outlier: it beacons over BLE/WiFi for health and setup.
 |---|---|---|
 | Flock Safety | cellular + BLE/WiFi beacons | yes (signatures above) |
 | Motorola / Vigilant (L5Q) | cellular | no |
+| Motorola / Vigilant (L6Q) | internal LTE modem, WiFi 802.11 a/b/g/n, Bluetooth 5 LE | **unknown, never captured** (see the note below) |
 | Leonardo / ELSAG | cellular / wired | no |
 | Genetec AutoVu | wired / WiFi / cellular | site-dependent, usually no |
 | Neology, Jenoptik, Perceptics, Rekor, Ubicquia, Conduent | cellular / wired | no |
+
+**The L6Q has 2.4 GHz radios; whether it is ever on the air with them is not known.** Motorola's
+own L6Q data sheet (dated 10-2025) lists "Bluetooth 5 LE", "802.11 a/b/g/n" and "Internal LTE
+modem" under Wireless Interface and says configuration and activation run from the Mobile
+Companion phone app. Motorola's Technical Service Bulletin for L6Q camera firmware 1.1.0 (effective
+30 October to 6 November 2023) lists an "Enter Bluetooth Pairing Mode" state reached by a double
+press of the power button. Neither document says whether the camera advertises outside that
+pairing mode, and a pairing mode entered by a button suggests it may not, so this row is a capture
+target, not a signature. The capture build already logs Motorola Solutions' three SIG numbers
+(`0x04EC`, `0xFD8E`, `0xFE04`, see "Capture-only SIG vendor identifiers" below); the experiment is
+a bracketed capture at a mapped L6Q, and "nothing heard" is a result worth writing down. The L5Q
+row is unchanged: nothing opened for this note describes that model's radios.
 
 ### Capture-only ALPR vendor-prefix candidates (2.0.6)
 
@@ -516,6 +529,20 @@ name or a UUID, or write the not-detectable finding"**, and nobody should expect
 Until that capture happens, the honest public line is that cellular GPS trackers are **not
 detectable** by this hardware, for the same reason as the cellular-backhaul ALPRs above: their
 uplink is LTE, and LTE is not a band this device listens to.
+
+**Addendum 2026-11-30: the OEMs hold Bluetooth SIG numbers, which changes what the bench day
+looks for, not the conclusion.** The pass above looked up six retail brands in an OUI list. An
+external registry review pointed at the manufacturers behind this class instead, and five of them
+hold company identifiers in the SIG's own `company_identifiers.yaml` (pulled 2026-11-30): Queclink
+`0x0E61`, Jimi `0x0FC3`, Teltonika `0x089A`, Digital Matter `0x064F`, Geotab `0x0275`. That these
+five build the retail trackers named above is the review's attribution and was not checked here.
+A SIG company ID rides in manufacturer data, so it is independent of the MAC and of whichever
+module vendor's OUI the unit carries, which is exactly the trap described above. So the scope of
+the bench day widens to **"harvest a name, a UUID or a company ID, or write the not-detectable
+finding"**. All five are capture-only rows now (the tracker-makers group in "Capture-only SIG
+vendor identifiers" below), so a capture build beside a real unit answers it either way. Nothing
+has been heard, nothing ships, and the public line above stands: many of these units may carry no
+Bluetooth at all.
 
 ## Network cameras
 
@@ -1119,14 +1146,84 @@ Two of these rows graduated on 2026-10-20: shipping builds now also classify `0x
 
 | Vendor group | Exact SIG registrant | Assigned number | Value | Runtime tag |
 |---|---|---|---|---|
-| Axon / TASER | TASER International | company ID | `0x034D` | `AXON-CID` |
-| Axon / TASER | Axon Enterprise | 16-bit service UUID | `0xFC81` | `AXON-SVC` |
-| Axon / TASER | TASER International | 16-bit service UUID | `0xFE6B` | `AXON-SVC` |
-| Axon / TASER | TASER International | 16-bit service UUID | `0xFE6C` | `AXON-SVC` |
+| Axon / TASER | TASER International, Inc. | company ID | `0x034D` | `AXON-CID` |
+| Axon / TASER | Axon Enterprise, Inc. | 16-bit service UUID | `0xFC81` | `AXON-SVC` |
+| Axon / TASER | TASER International, Inc. | 16-bit service UUID | `0xFE6B` | `AXON-SVC` |
+| Axon / TASER | TASER International, Inc. | 16-bit service UUID | `0xFE6C` | `AXON-SVC` |
 | Motorola Solutions | Motorola Solutions | company ID | `0x04EC` | `MOTO-CID` |
 | Motorola Solutions | Motorola Solutions | 16-bit service UUID | `0xFD8E` | `MOTO-SVC` |
-| Motorola Solutions | Motorola Solutions | 16-bit service UUID | `0xFE04` | `MOTO-SVC` |
-| PCAM | see the `0x087F` note below | company ID | `0x087F` | `PCAM-CID` |
+| Motorola Solutions | Motorola Solutions, Inc. | 16-bit service UUID | `0xFE04` | `MOTO-SVC` |
+| PCAM | Phillips Connect Technologies LLC (see the `0x087F` note below) | company ID | `0x087F` | `PCAM-CID` |
+| Tracker makers | CHIPOLO d.o.o. | company ID | `0x08C3` | `CHIP-CID` |
+| Tracker makers | CHIPOLO d.o.o. | 16-bit service UUID | `0xFE65` | `CHIP-SVC` |
+| Tracker makers | CHIPOLO d.o.o. | 16-bit service UUID | `0xFE33` | `CHIP-SVC` |
+| Tracker makers | Queclink Wireless Solutions Co., Ltd. | company ID | `0x0E61` | `QUEC-CID` |
+| Tracker makers | Shenzhen Jimi loT Co.,Ltd | company ID | `0x0FC3` | `JIMI-CID` |
+| Tracker makers | Private limited company "Teltonika" | company ID | `0x089A` | `TELT-CID` |
+| Tracker makers | Digital Matter Pty Ltd | company ID | `0x064F` | `DGMT-CID` |
+| Tracker makers | Geotab | company ID | `0x0275` | `GEOT-CID` |
+| Wearables | PLAUD Inc. | company ID | `0x0FB2` | `PLAU-CID` |
+| Wearables | Beijing SuperHexa Century Technology CO. Ltd | company ID | `0x0A67` | `SHEX-CID` |
+| Cloud cameras | Verkada Inc. | 16-bit service UUID | `0xFD3B` | `VERK-SVC` |
+| Cloud cameras | Verkada Inc. | 16-bit service UUID | `0xFD3A` | `VERK-SVC` |
+| Cloud cameras | Verkada Inc. | 16-bit service UUID | `0xFC2C` | `VERK-SVC` |
+| Cloud cameras | RHOMBUS SYSTEMS, INC. | company ID | `0x075D` | `RHOM-CID` |
+| Cloud cameras | Rhombus Systems, Inc. | 16-bit service UUID | `0xFDA9` | `RHOM-SVC` |
+
+Every registrant string above is as listed in the Bluetooth SIG's own `company_identifiers.yaml`
+and `member_uuids.yaml` (bitbucket.org/bluetooth-SIG/public), pulled 2026-11-30. `Jimi loT` is
+the list's own spelling, with a lowercase L.
+
+**The last 15 rows (tracker makers, wearables, cloud cameras) were added 2026-11-30 from an
+external registry review, and none of them has been heard on the air.** They are the bottom rung
+of the ladder: a registry row says who HOLDS a number, not that any product transmits it, and
+never which product. Which products these registrants sell is the review's attribution, not the
+registry's, and was not checked here. So these rows are questions for a capture, and a zero beside
+a known unit is as much a result as a hit:
+
+- **Tracker makers.** Chipolo's three numbers are, per the review, for its own-network tags; its
+  Find My and Find Hub tags are already matched by the network frames (see BLE trackers below).
+  Queclink, Jimi, Teltonika, Digital Matter and Geotab are, per the review, manufacturers of
+  cellular GPS trackers, which is a different list from the six retail brands the 2026-08-05
+  registry pass looked up (see the rejected GPS-tracker section above). Teltonika's registrant is the company as a whole, not a
+  telematics-only arm, so that row cannot tell a vehicle tracker from another Teltonika product.
+- **Wearables.** PLAUD (the review: wearable audio recorders) and SuperHexa (the review: camera
+  glasses). Even Realities `0x10F9` is registered too and is left out because the review lists its
+  glasses as display-only.
+- **Cloud cameras.** Verkada's and Rhombus's MAC-independent numbers. Verkada's own MAC block
+  already ships as a Wi-Fi row in the network-camera table; a BLE number could reach a camera that
+  is wired on the network side, and may equally be on the air only during setup. The home-camera
+  registrants in the same review (Arlo, SimpliSafe, Vivint, Wyze, Nest) are not in this batch:
+  they sell far more than cameras and would fill the table.
+
+The 11 rows that review itself flagged as resting on a registrant name alone are not used here or
+anywhere else in this file, and its IEEE address blocks are out of scope for this table, which
+carries SIG numbers only.
+
+#### Held back: DULT service data `0xFCB2` (owner decision 2026-11-30)
+
+`0xFCB2` is a known capture candidate that is deliberately NOT a row yet. It is registered to
+Apple Inc. in `member_uuids.yaml`, and the IETF draft `draft-ietf-dult-accessory-protocol-01` (27
+October 2026) uses it for the cross-vendor unwanted-tracking advert: service data (AD type `0x16`)
+under `0xFCB2`, then a one-byte network ID, then a byte whose least significant bit is the
+near-owner bit (1 near-owner, 0 separated), then an optional proprietary payload (Table 1 and
+sections 3.6, 3.7 and 3.9). An accessory MUST send it in separated mode and MAY send it in
+near-owner mode (section 3.3, Figure 1), and its address rotates every 15 minutes near its owner
+and every 24 hours when separated (section 3.5.1). That draft version lists no network ID values;
+its registry section has been removed.
+
+Why it waits. It is a protocol number, not a vendor's, so it needs a group of its own; and by the
+draft's own rules a tag near its owner is a new address every 15 minutes. On a town drive that
+would overflow any table sized like the others, which turns `vendor_full` non-zero for the whole
+capture, and every such tag would hold a protected row in the 24-row marker window beside the Axon
+visit the capture build exists for. The row goes in once that volume is handled (for example by
+keeping it out of the marker window's evidence test, or by slotting only near-owner bit 0).
+`test_vendor_capture.cpp` fails if the row is added before then.
+
+What a capture should settle when it does go in: whether any tag on the air sends it at all
+(nothing opened or captured here shows one; the review reports that second-generation AirTags do),
+the network ID values in use, and whether the near-owner bit reads as the draft says. The eventual
+shipping rule would be the same as Find Hub's `0x41`: match only the separated state.
 
 A SIG assigned number is a better class of evidence than the MAC OUIs most of this file leans on.
 An OUI names whoever made the radio module and is shared across millions of unrelated devices; a
@@ -1156,8 +1253,10 @@ solicitation-only advert is still carried into the marker window and rendered on
 
 Group routing is decided per ADVERT, from the identifiers that packet carries. Every group the
 advert names is counted, and the advert is then slotted into ONE table, the lowest-numbered group
-present (Axon, then Motorola Solutions, then PCAM), so a single packet takes at most one slot and a
-Motorola-only or PCAM-only advert never touches the Axon table. One row per DEVICE is not
+present (Axon, then Motorola Solutions, then PCAM, then tracker makers, wearables and cloud
+cameras), so a single packet takes at most one slot and an advert with no Axon identifier never
+touches the Axon table. The three groups added 2026-11-30 sit last on purpose: none of them can
+take a slot from the vendors the capture was built for. One row per DEVICE is not
 enforced: nothing looks a MAC up across tables before slotting it, so the table an advert reaches
 depends on its lowest group alone. Adverts from one MAC that share a lowest group reach the same
 table and, once the MAC holds a row there, the same row: a company ID in one advert and the same
@@ -1177,8 +1276,11 @@ a heartbeat. The emit decision itself is unaffected, since it tests the mask rat
 lowest groups differ (an Axon identifier in one, only a Motorola one in the next) reach different
 tables, and the MAC holds a row in each of them that
 still had a free slot when it first reached that table, so the `vendor_macs` figure, summed over
-the three tables, counts rows rather than distinct devices. The tables hold 12 (Axon), 8 (Motorola
-Solutions), and 32 (PCAM) distinct MACs,
+every group's table, counts rows rather than distinct devices. Each group also has its own
+per-advert counter on the `wifi_diag` line: `axon_ble`, `moto_ble`, `pcam_ble`, `trk_ble`,
+`wear_ble` and `cam_ble`. The tables hold 12 (Axon), 8 (Motorola
+Solutions), 32 (PCAM), 32 (tracker makers), 8 (wearables) and 8 (cloud cameras) distinct MACs,
+the last three being guesses with no capture behind them yet,
 with no eviction and no ageing, so the first arrivals own a table for the whole boot and a group
 that sees more distinct MACs than it has slots loses the aggregate row for every device after the
 last one that fitted. The PCAM table was widened from 8 to 32 on 2026-09-19: the row matches the
@@ -1204,21 +1306,24 @@ different question from the two vendors above: not which of a known company's pr
 identifier, but who makes a device family that keeps turning up and cannot be attributed at all.
 Every address seen so far is BLE random-static, so there is no OUI to look up and the company ID
 is the only durable vendor evidence these devices emit. `0x087F` (2175) resolves to **Phillips
-Connect Technologies LLC** in the Bluetooth SIG published company-identifier list, and the
+Connect Technologies LLC** in the Bluetooth SIG published company-identifier list (re-confirmed
+2026-11-30 against the SIG's own `company_identifiers.yaml`), and the
 project's own drive data corroborates that from inside the same device population: a device in
 `docs/captures/vendor-cid-087f-2026-09-04.txt`, extracted from a drive log that is not in this
 repository, advertises the local name `PCTGW_83955`, i.e.
 Phillips Connect Technologies GateWay, under that same company ID. Phillips Connect is a
 trailer-telematics vendor.
 
-Three limits on that, all load-bearing. The attribution is an external-registry resolution and has
-to be re-confirmed against the SIG assigned-numbers list before it is quoted anywhere else. The
+The registrant is settled: the first resolution came from an external copy of the list, and the
+2026-11-30 pull of the SIG's own file gives the same name. Two limits remain, both load-bearing.
+The registry names who holds the number, not what the devices are. The
 `PCAM` advertised name is a label the vendor chose for itself and is NOT evidence of a camera;
 reading a product out of a broadcast string is a mistake this project has already paid for once,
 so the name is logged, not believed. And whether a trailer-telematics family belongs in this list
 at all is an open product decision, not a settled one.
 
-src: Bluetooth SIG Assigned Numbers (company identifiers + 16-bit UUIDs); own field capture, with
+src: Bluetooth SIG Assigned Numbers (`company_identifiers.yaml` and `member_uuids.yaml`, pulled
+2026-11-30); `draft-ietf-dult-accessory-protocol-01` for the DULT note; own field capture, with
 the `0x087F` working notes in `docs/captures/vendor-cid-087f-2026-09-04.txt`. The table, the
 identifier scan, the confirmation-versus-solicitation split, the group routing, and the per-MAC
 reservation are host-tested in `firmware/tools/host-tests/test_vendor_capture.cpp`. The ingest site
@@ -1261,6 +1366,37 @@ fires beside its owner as readily as away from them. The separated-only rule abo
 and Google only. Matching only their separated states needs a capture with a known-separated tag to
 pin the state-field layout first; until then read those two rows as "a tag is nearby", not "a tag
 is following".
+
+**SmartTag's state field is published. Here it is a hypothesis until one own capture confirms
+it, and nothing in the firmware reads it yet.** Yu, Henderson, Tiu and Haines (arXiv 2210.14702v2,
+section 3.3, Figure 3 and Table 1) reverse-engineered the registered-tag advert under `0xFD5A`
+from SmartTags on firmware 1.01.26 and 1.02.06 and put the operating state in "bits 5-7 of byte
+0":
+
+| State | Name in the paper | When, per the paper |
+|---|---|---|
+| 1 | premature lost mode | on disconnecting from the owner device, or a reboot |
+| 2 | lost mode | after 15 minutes in state 1 |
+| 3 | overmature lost mode | after 24 hours in state 2 |
+| 4 | paired with one device | not timed |
+| 5 | connected to one device | not timed |
+| 6 | connected to two devices | not timed |
+
+Values 0 and 7 are not listed. The paper says a helper phone reports only tags in states 2 and 3,
+which makes those two the candidates for a separated-only match and leaves state 1 (the first 15
+minutes) as a decision. Two limits before any of this becomes a rule:
+
+- **The bit order is not stated in words, and the figure reads the unusual way round.** Figure 3's
+  example byte `0x15` is labelled info version 1, adv type 0, tag state 5. That only works with bit
+  0 as the MOST significant bit, which puts the state in the LOW three bits (`byte0 & 0x07`), not
+  the top three that "bits 5-7" means in the usual numbering. This reading is ours, from the one
+  example. A capture of a tag beside its phone (expect 5) and the same tag left alone for 20
+  minutes (expect 2) settles it.
+- **The layout is from two firmware versions, 1.01.26 and 1.02.06.** Whether later firmware or
+  later SmartTag models keep it has not been checked here, so the capture should name the tag's
+  model and firmware.
+
+Tile has no published state field that we have opened, so it stays "a tag is nearby".
 
 ## Smart / recording glasses
 
@@ -1306,7 +1442,7 @@ type ("Luxottica device, possible glasses"). Background and provenance in
 | Meta hardware (corporate ID) | mfg company ID | `0x01AB` (conf 45) | Meta Platforms, Inc. | **no**, corporate/parent ID | **on** (weak match, un-gated 2026-07-31) | Bluetooth SIG |
 | RayNeo AR/smart glasses | mfg company ID | `0x0BC6` (conf 45 if ever enabled) | TCL COMMUNICATION EQUIPMENT CO.,LTD. | **no**, TCL phones/tablets/TVs | **gated OFF** (no token to rescue it) | Bluetooth SIG |
 | Rogbird VisionPro / Rollme VistaView camera glasses | mfg company ID | `0x05D6` (conf 40 if ever enabled) | Zhuhai Jieli Technology Co. | **no**, a Bluetooth AUDIO SoC vendor | **gated OFF** (no token to rescue it) | Bluetooth SIG |
-| RayNeo (no dedicated ID) | - | none | no SIG entry for "RayNeo" | n/a | n/a | Bluetooth SIG (absence) |
+| RayNeo (no dedicated SIG ID) | - | none | no SIG entry for "RayNeo" (re-checked 2026-11-30: no company identifier or member UUID registrant contains it) | n/a | n/a | Bluetooth SIG (absence) |
 
 **Notes:**
 - **Meta Quest false positive (why the shared IDs are gated off).** `0x058E` (Meta
@@ -1355,6 +1491,16 @@ type ("Luxottica device, possible glasses"). Background and provenance in
   Continuous field detection scores the three payload surfaces above, never the name.
 - `0x03C2`'s authoritative registry string is **"Snapchat Inc"** (not "Snap Inc" as sometimes
   reported).
+- **RayNeo has no SIG number, but it does hold an IEEE address block.** "No dedicated ID" in the
+  table above is true of the Bluetooth SIG lists and only of them. The IEEE MA-M registry
+  (`mam.csv`, pulled 2026-11-30) assigns `00:6A:5E:50:00:00/28` to "Rayneo (wuxi) ltd". The width
+  matters: the 14 other /28 blocks listed under `00:6A:5E` in that pull belong to unrelated
+  companies, so a three-byte match would be wrong. An address block is not a BLE signature for
+  glasses, which this section treats as randomizing their addresses; it could only ever show on a
+  link where the device uses its registered address, and nothing here has captured a RayNeo unit
+  on any link. It is a capture candidate and is in no table. The capture build's width-aware
+  prefix watchlist (`alpr_candidates.h`) holds ALPR vendors only today; whether a glasses block
+  belongs in something like it is a separate decision.
 - **Glasses decoys deliberately NOT matched.** `0x0820` is **Brilliant Home Technology** (a
   smart-home hub vendor), a different company from the Brilliant Labs AR-glasses startup, so it
   is not a glasses signal. `0x00A3` is **Meta Watch Ltd**, a defunct smartwatch company
@@ -1427,6 +1573,12 @@ namespace, so a device that advertises no manufacturer data at all can still be 
 - Current MA-L, MA-M, and MA-S registries for the remaining aircraft vendors: https://standards-oui.ieee.org/
 - Vuzix company ID 0x060C (Vuzix Corporation), Bluetooth SIG: https://www.bluetooth.com/specifications/assigned-numbers/
 - Tracker research: https://arxiv.org/abs/2501.17452 and https://arxiv.org/pdf/2401.13584
+- SmartTag state field (Yu, Henderson, Tiu, Haines, "Security and Privacy Analysis of Samsung's Crowd-Sourced Bluetooth Location Tracking System", v2 of 20 July 2025, section 3.3, Figure 3 and Table 1): https://arxiv.org/abs/2210.14702
+- DULT accessory protocol, `draft-ietf-dult-accessory-protocol-01` (27 October 2026; the `0xFCB2` advert held back from the capture table): https://datatracker.ietf.org/doc/draft-ietf-dult-accessory-protocol/
+- Motorola L6Q data sheet (dated 10-2025; Wireless Interface rows): https://www.motorolasolutions.com/content/dam/msi/docs/products/license-plate-recognition-systems/l6q-quick-deploy-lpr-system/l6q-quick-deploy-lpr-camera-datasheet.pdf
+- Motorola Technical Service Bulletin, L6Q Camera Firmware 1.1.0 (the Bluetooth pairing-mode button action): https://www.motorolasolutions.com/content/dam/msi/docs/products/license-plate-recognition-systems/vigilant-vehiclemanager/tsb/L6Q_Camera_Firmware_v1.1.0_TSB.pdf
+- Bluetooth SIG company identifiers, `company_identifiers.yaml` (pulled 2026-11-30 for `0x09C8`, `0x087F` and the capture-only rows): https://bitbucket.org/bluetooth-SIG/public
+- IEEE MA-M registry, `mam.csv` (pulled 2026-11-30 for the RayNeo block): https://standards-oui.ieee.org/oui28/mam.csv
 - Nordic company-ID mirror (glasses company IDs): https://github.com/NordicSemiconductor/bluetooth-numbers-database
 - Bluetooth SIG 16-bit member UUIDs, `member_uuids.yaml` (the glasses service-UUID surface): https://bitbucket.org/bluetooth-SIG/public
 - Apple Notification Center Service UUID `7905F431-B5CE-4E99-A40F-4B1E122D00D0` (the near-collision the HeyCyan full-16-byte rule exists for): Apple's published ANCS specification
@@ -1437,9 +1589,12 @@ namespace, so a device that advertises no manufacturer data at all can still be 
 
 *Drafted 2026-06-18 from public sources; last synced against the shipped firmware tables
 2026-07-19. The Raven service UUIDs are field-captured and shipped (see the Raven table
-above). Still open: verify Flock's BLE company ID `0x09C8` (registrant + exclusivity)
-against the current Bluetooth SIG assigned-numbers list; until then it ships at conf 45,
-in the apps' weak-match band.*
+above). Flock's BLE company ID `0x09C8`: the registrant half is closed. The SIG's own
+`company_identifiers.yaml`, pulled 2026-11-30, lists `0x09C8` as XUNTONG, which matches
+ryanohoro's attribution, and no company identifier or member UUID in that pull has a registrant
+containing "Flock". Still open: exclusivity. A registry names who holds a number, not who
+transmits it, so it cannot show that only Flock gear sends `0x09C8`; that takes captures. Until
+then it ships at conf 45, in the apps' weak-match band.*
 
 ---
 

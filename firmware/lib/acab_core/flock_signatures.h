@@ -165,12 +165,13 @@ static const size_t FLOCK_NAME_COUNT =
 // BLE manufacturer company ID
 // ---------------------------------------------------------------------------
 // 0x09C8 on Flock BT health beacons; ryanohoro attributes it to "XUNTONG" (a silicon/module
-// vendor, not Flock), so it's SHARED and unverified. It's matched at a deliberately low
+// vendor, not Flock), so it's SHARED. It's matched at a deliberately low
 // confidence (45, see flock_detect.cpp) - below the apps' weak-match threshold (50), so a
 // hit renders as "weak match, verify" rather than a calm partial match - because a hit is
-// a hint, not an assertion, until a field capture confirms it. TODO before trusting it
-// higher: confirm 0x09C8's registrant + exclusivity in the current Bluetooth SIG
-// assigned-numbers company-identifier list.
+// a hint, not an assertion, until a field capture confirms it. REGISTRANT CONFIRMED
+// 2026-11-30: the SIG's own company_identifiers.yaml lists 0x09C8 as "XUNTONG". STILL OPEN
+// before trusting it higher: exclusivity. The registry names who holds the number, not who
+// transmits it, so only captures can show whether anything but Flock gear sends it.
 static const uint16_t FLOCK_MFG_IDS[] = { 0x09C8 };
 static const size_t FLOCK_MFG_COUNT = sizeof(FLOCK_MFG_IDS) / sizeof(FLOCK_MFG_IDS[0]);
 

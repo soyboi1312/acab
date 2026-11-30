@@ -889,7 +889,7 @@ static void logBodyCamNameCandidate(const uint8_t mac[6], const char* name, int 
 // decisions run over: the per-group tables, the counters, and the serial rendering.
 
 static const uint32_t VENDOR_LOG_EVERY_MS = 5000;
-// SEPARATE TABLES PER VENDOR, because a shared one is not neutral. Motorola rides along in this
+// SEPARATE TABLES PER GROUP, because a shared one is not neutral. Motorola rides along in this
 // capture for free in CPU terms, but not in SLOTS: twelve Motorola radios at a station car park
 // would fill a shared table and the Axon device the trip was made for would never get a row. Axon
 // is the first validation target, so it gets its own reservation and cannot be starved by traffic
@@ -924,7 +924,7 @@ static const uint32_t VENDOR_LOG_EVERY_MS = 5000;
 // Axon rows the drive was made for. Overflow is not silent - vendorFind counts it per table and the
 // ingest path prints a throttled "[vendor] TABLE FULL (pcam, 32 slots) dropped=N refused=<MAC> - this
 // capture is INCOMPLETE". Read that notice to see WHICH table overflowed: each table keeps its own `full`, but
-// the wifi_diag line carries only vendor_full, their sum across all three tables, and no accessor
+// the wifi_diag line carries only vendor_full, their sum across every table, and no accessor
 // returns one table's count. A TABLE'S FIRST REFUSAL ALWAYS PRINTS: acabVendorShouldLogFull passes
 // full == 1 through the throttle, which closes the hole where fullLastLogMs starting at 0 swallowed
 // any refusal inside the first VENDOR_LOG_EVERY_MS of uptime and left vendor_full non-zero with no
@@ -957,17 +957,40 @@ struct VendorTable {
 static AcabVendorRec gVendorAxRec[12];
 static AcabVendorRec gVendorMoRec[8];
 static AcabVendorRec gVendorPcRec[32];   // sized to the measured 0x087F population, see above
-static VendorTable gVendorTab[VG_N] = {
+// THE THREE SIZES BELOW ARE GUESSES, added 2026-11-30 with no capture behind them: none of these
+// rows has been heard yet, so there is no population to size from. TRK gets the PCAM size on the
+// guess that fleet telematics behaves like the 0x087F family did (23 distinct MACs on its worst
+// drive, see above); the other two get the Motorola size. A "TABLE FULL (trk|wear|cam ...)"
+// notice is the measurement that says to resize one, exactly as it was for PCAM.
+static AcabVendorRec gVendorTrRec[32];
+static AcabVendorRec gVendorWeRec[8];
+static AcabVendorRec gVendorCaRec[8];
+// IN VendorGroup ORDER: the ingest site indexes this with a VendorGroup. The bound is left to the
+// initialiser so the static_assert can catch a group added to the enum with no table here, which
+// would otherwise be a zero-filled entry (no slots, null name) that only shows at run time.
+static VendorTable gVendorTab[] = {
     { gVendorAxRec, VENDOR_SLOTS(gVendorAxRec), 0, 0, "axon" },
     { gVendorMoRec, VENDOR_SLOTS(gVendorMoRec), 0, 0, "moto" },
     { gVendorPcRec, VENDOR_SLOTS(gVendorPcRec), 0, 0, "pcam" },
+    { gVendorTrRec, VENDOR_SLOTS(gVendorTrRec), 0, 0, "trk" },
+    { gVendorWeRec, VENDOR_SLOTS(gVendorWeRec), 0, 0, "wear" },
+    { gVendorCaRec, VENDOR_SLOTS(gVendorCaRec), 0, 0, "cam" },
 };
-static volatile uint32_t gVendorAxon = 0;   // adverts carrying ANY Axon/TASER identifier
-static volatile uint32_t gVendorMoto = 0;
-static volatile uint32_t gVendorPcam = 0;
-uint32_t acabScannerVendorAxon() { return gVendorAxon; }
-uint32_t acabScannerVendorMoto() { return gVendorMoto; }
-uint32_t acabScannerVendorPcam() { return gVendorPcam; }
+static_assert(VENDOR_SLOTS(gVendorTab) == (size_t)VG_N,
+              "one VendorTable per VendorGroup, in enum order");
+// The marker table stores the same masks in its own plain-integer fields (mark_table.h cannot
+// include vendor_capture.h); a narrower field there would drop the high rows silently.
+static_assert(sizeof(AcabMarkRec::vendorMask) >= sizeof(AcabVendorMask) &&
+              sizeof(AcabMarkRec::solicitMask) >= sizeof(AcabVendorMask),
+              "AcabMarkRec's masks must hold every VENDOR_BLE_ID row bit");
+// Adverts carrying ANY identifier of the group, indexed by VendorGroup.
+static volatile uint32_t gVendorAdv[VG_N];
+uint32_t acabScannerVendorAxon() { return gVendorAdv[VG_AXON]; }
+uint32_t acabScannerVendorMoto() { return gVendorAdv[VG_MOTO]; }
+uint32_t acabScannerVendorPcam() { return gVendorAdv[VG_PCAM]; }
+uint32_t acabScannerVendorTrk()  { return gVendorAdv[VG_TRK]; }
+uint32_t acabScannerVendorWear() { return gVendorAdv[VG_WEAR]; }
+uint32_t acabScannerVendorCam()  { return gVendorAdv[VG_CAM]; }
 uint32_t acabScannerVendorFull() {
     uint32_t n = 0;
     for (size_t t = 0; t < VG_N; t++) n += gVendorTab[t].full;
@@ -1123,7 +1146,8 @@ void acabScannerMark(const char* label) {
 // which shipping classifier would have claimed the device - the field that tells you whether a new
 // signature is needed at all or an existing one already covers it.
 static void markNote(const uint8_t* mac, int rssi, const char* name,
-                     uint8_t vendorMask, uint8_t solicitMask, bool matched, uint8_t matchedType) {
+                     AcabVendorMask vendorMask, AcabVendorMask solicitMask,
+                     bool matched, uint8_t matchedType) {
     portENTER_CRITICAL(&gMarkMux);
     acabMarkNote(&gMarkTab, mac, rssi, name, vendorMask, solicitMask, matched, matchedType,
                  millis(), MARK_NEAR_RSSI);   // clock sampled under the same lock, see above
@@ -1155,9 +1179,9 @@ void acabScannerIngestBLE(const uint8_t mac[6], const uint8_t* payload, size_t p
     // more useful things this capture can produce. The mask is hoisted to function scope because
     // the marker window below needs it AFTER the chain has run, to pair the vendor evidence with
     // whichever classifier did or did not claim the device.
-    uint8_t vendorHit = 0, vendorSol = 0;
+    AcabVendorMask vendorHit = 0, vendorSol = 0;
     if (payload && plen) {
-        uint8_t hit = 0, sol = 0;
+        AcabVendorMask hit = 0, sol = 0;
         acabVendorScanAdv(payload, plen, &hit, &sol);
         vendorHit = hit; vendorSol = sol;
         // Only a CONFIRMED identifier opens a vendor record. A solicitation-only advert is carried
@@ -1167,10 +1191,9 @@ void acabScannerIngestBLE(const uint8_t mac[6], const uint8_t* payload, size_t p
             // group present. Per advert, not per device: a MAC whose packets route to two groups
             // can hold a row in both tables (GROUP ROUTING in vendor_capture.h). Both decisions are
             // in vendor_capture.h and host-tested; see acabVendorGroupMask / acabVendorSlotGroup.
-            const uint8_t groups = acabVendorGroupMask(hit);
-            if (groups & (1u << VG_AXON)) gVendorAxon++;
-            if (groups & (1u << VG_MOTO)) gVendorMoto++;
-            if (groups & (1u << VG_PCAM)) gVendorPcam++;
+            const uint8_t groups = acabVendorGroupMask(hit);   // one bit per GROUP, not per row
+            for (uint8_t vg = 0; vg < VG_N; vg++)
+                if (groups & (1u << vg)) gVendorAdv[vg]++;
             // g < VG_N is guaranteed here and the index below depends on it: this whole block
             // is under `if (hit)`, every set bit in `hit` names a row (only the header's two
             // callbacks set bits, each at a row index below VENDOR_BLE_ID_N), and every row
@@ -1187,7 +1210,7 @@ void acabScannerIngestBLE(const uint8_t mac[6], const uint8_t* payload, size_t p
             if (v) {
                 v->n++;
                 if ((int8_t)rssi > v->best) v->best = (int8_t)rssi;
-                const uint8_t hitsBefore = v->hits;
+                const AcabVendorMask hitsBefore = v->hits;
                 v->hits |= hit;
                 // First sighting always, a change to the row's mask always, everything else
                 // throttled: a radio in a car parked next to you would otherwise print on every
