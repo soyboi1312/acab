@@ -22,9 +22,10 @@ opening the port.
 | usb1101 on 2026-10-04, USB serial `1C:DB:D4:75:BB:D4` | not recorded | released 2.1.0 `oui-spy` image (`ACAB-ouispy` label); an OUI-Spy, one XIAO ESP32-S3 | yes, it runs a released image |
 | usb101 on 2026-10-28, USB serial `28:84:85:BB:76:B0` (the usb2101 board above) | `28:84:85:bb:76:b1` | working tree as of 2026-10-28 (2.2.3 with the 2026-10-28 review fixes, `beacon-board-revb` env, USB upload, no erase); it ran 2.2.2 rev-B before | yes, a rev-B battery board with a cell (`bat_mv` about 4090); `bonds=1`, offline buffer on. NVS `acab-buf/pboot` = 2 after flashes and warm resets |
 | usb1101 on 2026-10-28, USB serial `90:70:69:12:CD:4C` | `90:70:69:12:cd:4d` | working tree as of 2026-10-28 (2.2.3 with the 2026-10-28 review fixes, `beacon-board` env, USB upload, no erase); it ran 2.2.1 before | yes, a rev-A board per the owner, USB only (`bat_mv` about 12); `bonds=1`. NVS `acab-buf/pboot` = 2 after flashes and warm resets |
+| usb101 on 2026-11-30, USB serial ending `D2:10` | not recorded (the boot banner was not captured, and no reset was spent on it) | commit 13c8976 of `soyboi/beacons-review-implement-3a7542` (2.2.4 plus the 2026-11-30 review fixes: shared category gate, mutes and stars by id, capture-table changes compiled out; `beacon-board` env, USB upload, no erase); not a released image, and it still reports 2.2.4 | yes, a rev-A board per the owner, USB only (`bat_mv` in single digits, no cell); `bonds=2` in the diag line before and after the flash. After the flash it ran 80 s with both radios counting (`rej=0 ovf=0 sinkdrop=0/0`) and no reset; nothing was tested through a phone |
 
-Every image recorded above predates the 2.2.0 pairing-window fix (the 2.2.0 entry in
-`lib/acab_core/acab_version.h`). On those images, a board with a bond that stays powered with no
+Every image recorded above with a version below 2.2.0 predates the pairing-window fix (the 2.2.0
+entry in `lib/acab_core/acab_version.h`). On those images, a board with a bond that stays powered with no
 connection attempt for about 25 days after its window closes reads the window as open again for
 about the next 25 days, and a stranger in range can then pair. Reflash a board before you leave it
 powered on the hub that long.
