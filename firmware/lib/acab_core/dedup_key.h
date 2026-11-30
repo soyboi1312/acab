@@ -46,6 +46,10 @@ inline const uint8_t* acabDedupKey(const AcabDetection& d, uint8_t scratch[6]) {
 /// such a row, which is what makes a muted drone stay muted across an address change and lets one
 /// body cam be muted without silencing the others on its shared address. A MAC entry still drops
 /// every row heard from that address, as it always did.
+/// LIMIT, for a drone: the key exists only on a row that carries the id. A drone's Location or
+/// System frame heard from a new address before any BasicID from it is a row with no id
+/// (fillFromODID in drone_detect.cpp), keyed on that MAC, and no id key matches it. The mute holds
+/// from the first frame there that carries the id.
 /// TWINS, same derivation and same two-part test: Detection.idKey / isListed in the iOS
 /// Detection.swift, Detection.idKey / isListedIn in the Android Models.kt.
 /// `listed` is the membership test (isIgnored in acab_scanner.cpp), a parameter so the host suite
