@@ -2513,7 +2513,7 @@ class AcabBleManager(private val context: Context) {
     private var demoSeenWatermarkSnapshot: Pair<Long, Long>? = null
 
     // ---- offline-log replay UX ----
-    // True from the moment a reconnect requests the buffer replay (sendHandshake) until the
+    // True from the moment a reconnect requests the buffer replay (startBufferHandshake) until the
     // board's end sentinel lands (onHistEnd). Drives the subtle "syncing offline log…" pill.
     private val _syncingOfflineLog = MutableStateFlow(false)
     val syncingOfflineLog: StateFlow<Boolean> = _syncingOfflineLog.asStateFlow()
@@ -3139,7 +3139,7 @@ class AcabBleManager(private val context: Context) {
     // Re-drain requests issued this connection (see onHistEnd's bounded resync). Reset on a
     // clean/accepted end and in the disconnect cleanup.
     private var histResyncAttempts = 0
-    // Wall clock at the moment we pushed {"epoch"} in sendHandshake, i.e. the anchor the board is
+    // Wall clock at the moment we pushed {"epoch"} in enqueueBufferHandshakeWrite, i.e. the anchor the board is
     // about to date this drain's records against. It is the only handle the app has on how far a
     // reconstructed stamp had to be carried, which is what its precision is made of.
     @Volatile private var anchorPushedAt = 0L
@@ -6057,7 +6057,7 @@ class AcabBleManager(private val context: Context) {
      *  disagree by exactly the drift being measured, which is parts per million of it, so it
      *  cannot move the answer by a second. */
     private fun precisionFor(atMs: Long): Int {
-        // anchorPushedAt is 0 until this process first pushes an epoch in sendHandshake, and
+        // anchorPushedAt is 0 until this process first pushes an epoch in enqueueBufferHandshakeWrite, and
         // the startup reload runs before any connection: measured against 0 the elapsed span
         // went hugely negative, coerced to zero, and every legacy row reloaded claiming the
         // 2 s floor however old it was - the exact opposite of the deliberately wide bar the
@@ -7289,7 +7289,7 @@ class AcabBleManager(private val context: Context) {
     /** The phone's position, but only when the underlying FIX is recent enough to stamp onto a
      *  detection we're hearing right now.
      *
-     *  Do NOT re-express this as "time since the last locListener callback". requestLocationUpdates
+     *  Do NOT re-express this as "time since the last ownedLocationListener callback". requestLocationUpdates
      *  runs with a 10 m displacement filter, so a phone parked at a stakeout gets no callbacks for
      *  an hour while its coordinate stays exactly right; callback age would call that stale and
      *  throw away good coordinates. Ask the platform for its last known fix and read the fix's own
@@ -7326,7 +7326,7 @@ class AcabBleManager(private val context: Context) {
     private fun readFreshFix(nowNanos: Long): TimedCoord? {
         val lm = locationManager ?: return null
         if (!hasLocationPermission()) return null
-        // Newest of the two providers the ViewModel subscribes to; network usually wins indoors,
+        // Newest of the two providers this manager subscribes to (ownedLocationListener); network usually wins indoors,
         // GPS on the road.
         var best: Location? = null
         for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {

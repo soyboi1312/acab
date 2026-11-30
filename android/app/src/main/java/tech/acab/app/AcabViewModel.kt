@@ -6,7 +6,7 @@ import tech.acab.app.ble.AcabBleManager
 import tech.acab.app.net.FirmwareManifest
 
 /** Keeps the BLE manager alive across config changes (so the connection survives),
- *  and feeds it the phone's location for geotagging non-drone detections. */
+ *  and forwards runtime permission changes to it. The manager owns location itself. */
 class AcabViewModel(app: Application) : AndroidViewModel(app) {
     // Process singleton, so the Drive-mode foreground service and this ViewModel share one
     // link (the service keeps it alive when the app is backgrounded mid-drive).

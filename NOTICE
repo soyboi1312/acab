@@ -7,11 +7,22 @@ That component's license is retained alongside its source at
 firmware/lib/acab_core/opendroneid/LICENSE (the one vendored copy; the
 bench simulator at firmware/src/odid-sim/ compiles that same source).
 
-The firmware binaries also include three permissively-licensed libraries linked
-at build time:
+The ESP32 firmware binaries are built on the Arduino core for ESP32
+(espressif/arduino-esp32), licensed under the GNU Lesser General Public
+License, version 2.1 or later
+(https://github.com/espressif/arduino-esp32/blob/master/LICENSE.md), and
+through it on ESP-IDF (Apache License, Version 2.0) and the components ESP-IDF
+bundles, each under its own license
+(https://docs.espressif.com/projects/esp-idf/en/latest/esp32/COPYRIGHT.html).
+The sources and build files under firmware/ are what is needed to rebuild
+those images against a modified copy of the core.
+
+The firmware binaries also link these permissively-licensed libraries at build
+time:
   - NimBLE-Arduino (h2zero) - Apache License, Version 2.0
   - ArduinoJson (Benoit Blanchon) - MIT License
-  - Adafruit SPIFlash - MIT License
+  - Adafruit SPIFlash - MIT License (the beacon board's nRF52840 co-processor
+    image only)
 
 The web flasher (web/) redistributes the compiled ESP Web Tools bundle
 (esphome/esp-web-tools), licensed under the Apache License, Version 2.0. The
