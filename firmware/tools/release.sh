@@ -127,8 +127,9 @@ if [ "$OFFLINE" -eq 1 ]; then
 else
     python3 ./check-signature-drift.py
 fi
-# The release-tooling suite gates the very scripts the steps below run. Sibling-dependent case
-# skips itself when soyboi.tech is absent.
+# The release-tooling suite gates the very scripts the steps below run. Its sibling-dependent cases
+# skip themselves when soyboi.tech is absent, which only a colonel-panic cut can be: the preflight
+# above stops the other two profiles without it.
 python3 -m unittest discover -s tests -p 'test_*.py'
 
 if [ "$WITH_APPS" -eq 1 ]; then

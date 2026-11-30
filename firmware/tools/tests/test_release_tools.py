@@ -71,6 +71,23 @@ def load_verifier():
     return module
 
 
+SIBLING_STAGER = TOOLS.parents[2] / "soyboi.tech/firmware/build-beacon-flasher.sh"
+
+
+def require_sibling_stager(test: unittest.TestCase) -> Path:
+    """The sibling site's beacon stager, which the tests below read or run.
+
+    A checkout without the sibling (CI, always) skips the calling test, and unittest's summary
+    counts the skip. Set SIBLING_REQUIRED on a machine that has the sibling and the same absence
+    is a failure instead, so a suite that quietly ran less than all of itself cannot read as green.
+    """
+    if SIBLING_STAGER.is_file():
+        return SIBLING_STAGER
+    if os.environ.get("SIBLING_REQUIRED"):
+        test.fail(f"SIBLING_REQUIRED is set, but {SIBLING_STAGER} is missing")
+    test.skipTest("sibling soyboi.tech checkout is unavailable")
+
+
 def git(repo: Path, *args: str) -> None:
     subprocess.run(["git", "-C", os.fspath(repo), *args], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -843,24 +860,73 @@ class ReleaseOrchestratorContractTests(unittest.TestCase):
         self.assertIn("command -v xcodegen", script)
         self.assertLess(script.index("xcodegen generate"), script.index("xcodebuild -project"))
 
+    def test_a_missing_sibling_skips_unless_it_is_required(self) -> None:
+        def outcome() -> str:
+            # Caught here by name: a SkipTest that escaped would skip THIS test, and a test that
+            # skips when the helper is wrong cannot fail.
+            try:
+                require_sibling_stager(self)
+            except unittest.SkipTest:
+                return "skip"
+            except AssertionError:
+                return "fail"
+            return "found"
+
+        missing = Path(tempfile.gettempdir()) / "no-such-sibling/build-beacon-flasher.sh"
+        with mock.patch(f"{__name__}.SIBLING_STAGER", missing), mock.patch.dict(os.environ):
+            os.environ.pop("SIBLING_REQUIRED", None)
+            self.assertEqual(outcome(), "skip")
+            os.environ["SIBLING_REQUIRED"] = "1"
+            self.assertEqual(outcome(), "fail")
+
     def test_release_delegates_both_beacon_revisions_to_one_transaction(self) -> None:
-        script = (TOOLS / "release.sh").read_text(encoding="utf-8")
-        self.assertNotIn("REV_B_ARGS", script)
-        self.assertNotIn("pio run -e beacon-board-revb", script)
-        self.assertIn("sibling beacon stager owns rev-A, rev-B", script)
+        # The real release.sh, run over stubs that only log their own invocation. What it must do
+        # for the beacon profile: hand rev-A, rev-B and the nRF package to the sibling stager in
+        # ONE call, and neither build nor stage rev-B itself outside that transaction.
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            tools = root / "repo/firmware/tools"
+            site_firmware = root / "soyboi.tech/firmware"
+            fake_bin = root / "bin"
+            for directory in (tools / "host-tests", tools / "ota_signing", site_firmware, fake_bin):
+                directory.mkdir(parents=True)
+            release = tools / "release.sh"
+            release.write_bytes((TOOLS / "release.sh").read_bytes())
+            (tools / "ota_signing/beacon_ota_key.pem").write_text("stub\n", encoding="utf-8")
+            log = root / "calls"
+            stub = '#!/bin/sh\necho "$(basename "$0") $*" >> "$CALL_LOG"\n'
+            python = fake_bin / "python3"
+            python.write_text(
+                stub + 'case "$1" in *dirty-tree-provenance.py) echo clean ;; esac\n',
+                encoding="utf-8",
+            )
+            stager = site_firmware / "build-beacon-flasher.sh"
+            for path in (tools / "host-tests/run.sh", stager, fake_bin / "pio", fake_bin / "git"):
+                path.write_text(stub, encoding="utf-8")
+            for path in (release, python, stager, tools / "host-tests/run.sh",
+                         fake_bin / "pio", fake_bin / "git"):
+                path.chmod(0o755)
+            env = dict(os.environ, CALL_LOG=os.fspath(log),
+                       PATH=os.pathsep.join((os.fspath(fake_bin), "/usr/bin", "/bin")))
+            proc = subprocess.run([os.fspath(release), "--profile", "beacon"], env=env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            calls = [line.strip() for line in log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([c for c in calls if c.startswith("build-beacon-flasher.sh")],
+                         ["build-beacon-flasher.sh"], calls)
+        self.assertEqual([c for c in calls if c.startswith("pio")], [], calls)
+        rev_b = [c for c in calls if "stage_beacon_revb.py" in c]
+        self.assertEqual(len(rev_b), 1, calls)
+        self.assertTrue(rev_b[0].endswith("--check-contract"), calls)
+        verify = "python3 ./verify-release-artifacts.py --production --profile beacon"
+        self.assertEqual(calls.index(verify), calls.index("build-beacon-flasher.sh") + 1, calls)
 
     def test_nrf_packager_binds_inner_application_version(self) -> None:
-        stager = (TOOLS.parents[2] / "soyboi.tech/firmware/build-beacon-flasher.sh")
-        if not stager.is_file():
-            self.skipTest("sibling soyboi.tech checkout is unavailable")
-        script = stager.read_text(encoding="utf-8")
+        script = require_sibling_stager(self).read_text(encoding="utf-8")
         self.assertIn('--application-version "$NRF_VER"', script)
 
     def test_beacon_rev_a_signature_and_served_copy_use_one_frozen_payload(self) -> None:
-        stager = TOOLS.parents[2] / "soyboi.tech/firmware/build-beacon-flasher.sh"
-        if not stager.is_file():
-            self.skipTest("sibling soyboi.tech checkout is unavailable")
-        script = stager.read_text(encoding="utf-8")
+        script = require_sibling_stager(self).read_text(encoding="utf-8")
         frozen = '"$REV_A_PAYLOAD_DIR/firmware.bin"'
         self.assertIn(f'openssl dgst -sha256 -passin pass: -sign "$OTA_KEY" \\\n      {frozen}', script)
         self.assertIn(f'cp {frozen}   "$HERE/beacon-app.bin"', script)
@@ -881,17 +947,13 @@ class ReleaseOrchestratorContractTests(unittest.TestCase):
         web = (TOOLS.parents[1] / "web/build-flasher.sh").read_text(encoding="utf-8")
         self.assertIn("./build-beacon-flasher.sh --unsigned-usb-only", release)
         self.assertIn('if [ "$UNSIGNED_OK" = "1" ]; then return 0; fi', web)
-        sibling = TOOLS.parents[2] / "soyboi.tech/firmware/build-beacon-flasher.sh"
-        if sibling.is_file():
-            sibling_text = sibling.read_text(encoding="utf-8")
-            self.assertIn("--unsigned-usb-only) UNSIGNED_OK=1", sibling_text)
-            self.assertIn('if [ "$UNSIGNED_OK" = "1" ]; then', sibling_text)
+        # Last, so the two assertions above have run by the time a bare checkout skips here.
+        sibling_text = require_sibling_stager(self).read_text(encoding="utf-8")
+        self.assertIn("--unsigned-usb-only) UNSIGNED_OK=1", sibling_text)
+        self.assertIn('if [ "$UNSIGNED_OK" = "1" ]; then', sibling_text)
 
     def test_beacon_stager_never_falls_back_to_implicit_unsigned_output(self) -> None:
-        sibling = TOOLS.parents[2] / "soyboi.tech/firmware/build-beacon-flasher.sh"
-        if not sibling.is_file():
-            self.skipTest("sibling soyboi.tech checkout is unavailable")
-        script = sibling.read_text(encoding="utf-8")
+        script = require_sibling_stager(self).read_text(encoding="utf-8")
         self.assertIn('if [ "$UNSIGNED_OK" != "1" ] && [ ! -f "$OTA_KEY" ]; then', script)
         self.assertIn("refusing to stage an implicit unsigned release", script)
         self.assertIn("refusing to stage a partial signed release", script)
@@ -902,17 +964,12 @@ class ReleaseOrchestratorContractTests(unittest.TestCase):
         web = (TOOLS.parents[1] / "web/build-flasher.sh").read_text(encoding="utf-8")
         self.assertIn("require_ota_signing_key_identity", web)
         self.assertLess(web.index("require_ota_signing_key_identity"), web.index("pio run"))
-        sibling = TOOLS.parents[2] / "soyboi.tech/firmware/build-beacon-flasher.sh"
-        if not sibling.is_file():
-            self.skipTest("sibling soyboi.tech checkout is unavailable")
-        beacon = sibling.read_text(encoding="utf-8")
+        beacon = require_sibling_stager(self).read_text(encoding="utf-8")
         self.assertIn("require_ota_signing_key_identity", beacon)
         self.assertLess(beacon.index("require_ota_signing_key_identity"), beacon.index("pio run"))
 
     def test_signed_beacon_stager_failures_leave_served_artifacts_untouched(self) -> None:
-        sibling = TOOLS.parents[2] / "soyboi.tech/firmware/build-beacon-flasher.sh"
-        if not sibling.is_file():
-            self.skipTest("sibling soyboi.tech checkout is unavailable")
+        sibling = require_sibling_stager(self)
 
         scenarios = ("wrong_key", "missing_project", "build_failure", "missing_hex",
                      "bad_version", "packager_failure", "manifest_stamp_failure",

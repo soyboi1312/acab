@@ -19,6 +19,13 @@ before publishing. That is this file.
 
     ./verify-release-artifacts.py            # check everything it can find
     ./verify-release-artifacts.py --strings "Google Find Hub (separated)" "Ezviz"
+    ./verify-release-artifacts.py --committed    # CI and Pages: web/ as committed, no mtimes
+
+MTIMES MEAN NOTHING IN A FRESH CHECKOUT. git stamps every file with the checkout time, so the
+comparison above can only run on the machine that built the artifacts, and pages.yml publishes
+whatever web/ holds at the pushed commit. --committed (check_committed_web) is the part of this
+gate that holds there: it reads no mtime, no source version and no sibling, and asks only whether
+web/ agrees with itself.
 
 Exit status is 1 on any failure, so it can gate a release step or a CI job.
 """
@@ -363,7 +370,7 @@ def check_ota_key_identity(shared_ver, beacon_ver, images):
                            capture_output=True)
         file_der = r.stdout if r.returncode == 0 else None
     elif pub:
-        file_der = open(pub, "rb").read()
+        file_der = Path(pub).read_bytes()
     if file_der is None:
         check(False, "ota_signing pub key file exists and is readable")
     elif rotation is not None:
@@ -397,7 +404,7 @@ def flasher_page_names(page_path, manifest_name):
     to that. rev-A was not, and rev-A is the page boards already in the field are recovered from.
     """
     try:
-        html = open(page_path, encoding="utf-8", errors="replace").read()
+        html = Path(page_path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
     return bool(re.search(
@@ -421,13 +428,16 @@ def check_usb_manifest(label, manifest_path, expected_version, expected_parts, s
     Parts are resolved against the manifest's OWN DIRECTORY because that is what esp-web-tools
     resolves them against: web/manifest-*.json names `firmware/acab-*` from web/, and the sibling
     site's two name bare filenames from soyboi.tech/firmware/.
+
+    `src_mtime=None` (--committed) drops the freshness row and nothing else. Returns the parsed
+    manifest, or None when it could not be read.
     """
     try:
         with open(manifest_path) as handle:
             manifest = json.load(handle)
     except (OSError, ValueError) as exc:
         check(False, f"{label} is readable ({exc})")
-        return
+        return None
     check(manifest.get("version") == expected_version,
           f"{label} version {manifest.get('version')!r} == {expected_version!r}")
     # With two chip families on one page the chip is part of the identity: esp-web-tools matches
@@ -465,24 +475,123 @@ def check_usb_manifest(label, manifest_path, expected_version, expected_parts, s
         # EXISTENCE IS NOT FRESHNESS. This row is the whole reason the file exists (see the header):
         # a bootloader or partition table left over from an older layout exists just as convincingly
         # as a current one, and the version string cannot tell them apart.
-        check(os.path.getmtime(full) >= src_mtime,
-              f"{label} part staged after the last source edit: {path}")
+        if src_mtime is not None:
+            check(os.path.getmtime(full) >= src_mtime,
+                  f"{label} part staged after the last source edit: {path}")
+    return manifest
 
 
-def main():
+def check_web_manifests(version, src_mtime):
+    """The Pages manifests: the fixed inventory, then check_usb_manifest on each one staged.
+
+    Shared by --production and --committed. Returns {env: parsed manifest or None}.
+    """
+    expected_web_manifests, actual_web_manifests = web_manifest_inventory(REPO)
+    expected_paths = set(expected_web_manifests)
+    check(actual_web_manifests == expected_paths,
+          f"web carries exactly the {len(WEB_MANIFEST_ENVS)} profile-required USB manifests")
+    if actual_web_manifests != expected_paths:
+        missing = sorted(os.path.basename(path) for path in expected_paths - actual_web_manifests)
+        extra = sorted(os.path.basename(path) for path in actual_web_manifests - expected_paths)
+        print(f"        missing {missing or '-'}; unexpected {extra or '-'}")
+    manifests = {}
+    for mp, env in expected_web_manifests.items():
+        if not os.path.isfile(mp):
+            continue
+        # build-flasher.sh stamps the version from acab_version.h, and it is what the ESP Web
+        # Tools install dialog shows the person flashing.
+        manifests[env] = check_usb_manifest(
+            os.path.relpath(mp, REPO), mp, version,
+            zip((f"firmware/acab-{env}-{name}.bin" for name in WEB_PART_NAMES),
+                web_part_offsets(env)),
+            src_mtime,
+            expected_chip="ESP32-C5" if env in C5_WEB_ENVS else "ESP32-S3")
+    return manifests
+
+
+def web_footer_versions():
+    """Every `beacons v<version>` stamp in web/index.html; None, and a FAIL row, if unreadable."""
+    try:
+        html = Path(REPO, "web/index.html").read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        check(False, f"web/index.html is readable ({exc})")
+        return None
+    return re.findall(r"beacons v([0-9][0-9A-Za-z.+-]*)", html)
+
+
+def check_committed_web():
+    """--committed: does web/, exactly as committed, agree with itself?
+
+    For firmware-ci.yml and pages.yml, where the tree is a fresh checkout: no mtime is read, and
+    neither is the source version or the sibling site. Committed images legitimately trail the
+    source (on 2026-11-30 web/ held 2.2.3 images under a 2.2.4 acab_version.h), so the footer is the
+    reference instead: build-flasher.sh stamps it, the manifests and the images in one run,
+    and a commit that carries only some of them is what this catches. Every manifest names its own
+    four parts at its chip's offsets and they exist, each manifest's version is the footer's, and
+    each app image's raw esp_app_desc carries its manifest's version and its artifact's project
+    name.
+    """
+    print("\nCOMMITTED WEB FLASHER  (web/ as Pages serves it; no mtime, source or sibling read)")
+    stamped = web_footer_versions()
+    if stamped is not None:
+        check(len(stamped) == 1,
+              f"web/index.html footer advertises exactly one version, found {stamped}")
+    footer = stamped[0] if stamped and len(stamped) == 1 else None
+    for env, manifest in check_web_manifests(footer, None).items():
+        if manifest is None:
+            continue
+        rel = f"web/firmware/acab-{env}-app.bin"
+        try:
+            descriptor_version, descriptor_project = read_esp_app_desc(os.path.join(REPO, rel))
+        except (OSError, ReleaseToolError) as exc:
+            check(False, f"{rel} has a readable raw esp_app_desc ({exc})")
+            continue
+        check(descriptor_version == manifest.get("version"),
+              f"{rel} raw esp_app_desc version {descriptor_version!r} == its manifest's "
+              f"{manifest.get('version')!r}")
+        # No `if expected`: an env added without a row in expected_project_for_artifact fails here.
+        expected_project = expected_project_for_artifact(rel)
+        check(descriptor_project == expected_project,
+              f"{rel} raw esp_app_desc project_name {descriptor_project!r} is {expected_project!r}")
+
+
+def main(argv=None, repo=None, site=None):
+    """Run the gate. `repo` and `site` replace the two checkout roots, for the tests that drive
+    main() against a synthetic staged tree; the command line always uses this checkout and its
+    sibling."""
+    global FW, REPO, SITE
+    if repo is not None:
+        REPO = os.fspath(repo)
+        FW = os.path.join(REPO, "firmware")
+    if site is not None:
+        SITE = os.fspath(site)
     ap = argparse.ArgumentParser()
     ap.add_argument("--strings", nargs="*", default=[],
                     help="strings that MUST appear in every app image (this release's canaries)")
-    ap.add_argument("--production", action="store_true",
-                    help="RELEASE GATE mode: absence of an expected artifact is a FAILURE, not a "
-                         "skip; OTA signatures must be present and verify against the baked-in "
-                         "public key; the nRF DFU zip must be well-formed. Without this flag the "
-                         "script stays the lenient bench check it has always been.")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--production", action="store_true",
+                      help="RELEASE GATE mode: absence of an expected artifact is a FAILURE, not a "
+                           "skip; OTA signatures must be present and verify against the baked-in "
+                           "public key; the nRF DFU zip must be well-formed. Without this flag the "
+                           "script stays the lenient bench check it has always been.")
+    mode.add_argument("--committed", action="store_true",
+                      help="CI and Pages mode: check only that web/ as committed agrees with "
+                           "itself (manifest parts and offsets, image descriptors, page footer). "
+                           "Reads no mtime, no source version and no sibling; the other flags "
+                           "do not apply.")
     ap.add_argument("--profile", choices=("beacon", "colonel-panic", "all"), default="all",
                     help="artifact family required in production mode (default: all)")
     ap.add_argument("--usb-only", action="store_true",
                     help="verify an explicitly unsigned USB-only cut without requiring OTA sigs")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+
+    if args.committed:
+        check_committed_web()
+        print(f"\n{len(OK)} passed, {len(FAIL)} failed\n")
+        if FAIL:
+            print("Re-stage with (cd web && ./build-flasher.sh), then commit web/index.html, the "
+                  "manifests and web/firmware/ together.")
+        return 1 if FAIL else 0
 
     src_mtime, src_path = newest_source_mtime()
     try:
@@ -647,7 +756,7 @@ def main():
             if not os.path.exists(p):
                 check(False, f"{name}: required staged app {fn} not found locally")
                 continue
-            data = open(p, "rb").read()
+            data = Path(p).read_bytes()
             check(hashlib.sha256(data).hexdigest() == app.get("sha256"), f"{name}: sha256 matches {fn}")
             check(len(data) == app.get("size"), f"{name}: size matches {fn}")
             try:
@@ -696,7 +805,7 @@ def main():
                     check(False, f"{label}: nRF package {fn} is staged")
                     continue
                 rel = os.path.relpath(z, os.path.dirname(REPO))
-                package = open(z, "rb").read()
+                package = Path(z).read_bytes()
                 check(hashlib.sha256(package).hexdigest() == nrf.get("sha256"),
                       f"{label}: nRF sha256 matches {fn}")
                 check(len(package) == nrf.get("size"), f"{label}: nRF size matches {fn}")
@@ -742,38 +851,14 @@ def main():
     # two beacon manifests name their revision's four files from REV_A_FILES / REV_B_FILES.
     if args.production and args.profile in ("colonel-panic", "all"):
         print("\nWEB USB FLASHER  (the GitHub Pages manifests and the parts they name)")
-        expected_web_manifests, actual_web_manifests = web_manifest_inventory(REPO)
-        expected_paths = set(expected_web_manifests)
-        check(actual_web_manifests == expected_paths,
-              f"web carries exactly the {len(WEB_MANIFEST_ENVS)} profile-required USB manifests")
-        if actual_web_manifests != expected_paths:
-            missing = sorted(os.path.basename(path) for path in expected_paths - actual_web_manifests)
-            extra = sorted(os.path.basename(path) for path in actual_web_manifests - expected_paths)
-            print(f"        missing {missing or '-'}; unexpected {extra or '-'}")
-        for mp, env in expected_web_manifests.items():
-            if not os.path.isfile(mp):
-                continue
-            # build-flasher.sh stamps the version from acab_version.h, and it is what the ESP Web
-            # Tools install dialog shows the person flashing.
-            check_usb_manifest(
-                os.path.relpath(mp, REPO), mp, shared_ver,
-                zip((f"firmware/acab-{env}-{name}.bin" for name in WEB_PART_NAMES),
-                    web_part_offsets(env)),
-                src_mtime,
-                expected_chip="ESP32-C5" if env in C5_WEB_ENVS else "ESP32-S3")
-        # THE SAME SCRIPT STAMPS THE PAGE, AND NEVER CHECKS THAT IT MATCHED. build-flasher.sh
-        # rewrites web/index.html with a bare `re.sub(r'(beacons v)[0-9...]', ...)`,
-        # anchored to nothing but that sentence. Reword the sentence and the stamp becomes a silent
-        # no-op: new binaries, and a page that goes on advertising the previous release to the
-        # person about to flash it. pages.yml deploys web/ on any push and runs no verifier, so
-        # this row is the only place that no-op can become an error.
-        index = os.path.join(REPO, "web/index.html")
-        try:
-            html = open(index, encoding="utf-8", errors="replace").read()
-        except OSError as exc:
-            check(False, f"web/index.html is readable ({exc})")
-        else:
-            stamped = re.findall(r"beacons v([0-9][0-9A-Za-z.+-]*)", html)
+        check_web_manifests(shared_ver, src_mtime)
+        # THE FOOTER IS WHAT THE PERSON ABOUT TO FLASH READS. build-flasher.sh stamps it and dies
+        # unless its `beacons v<ver>` pattern matched exactly once, but a hand edit, or a commit
+        # that did not come from the stager, still leaves new binaries under a page advertising
+        # the previous release. This row holds the footer to the SOURCE version; pages.yml runs
+        # --committed, which can only hold it to the manifests committed beside it.
+        stamped = web_footer_versions()
+        if stamped is not None:
             check(stamped == [shared_ver],
                   f"web/index.html footer advertises exactly [{shared_ver!r}], found {stamped}")
 
