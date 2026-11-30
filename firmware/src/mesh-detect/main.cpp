@@ -18,6 +18,7 @@
 #include "drone_detect.h"
 #include "netcam_detect.h"
 #include "desert_detect.h"   // desertRestoreEnabled: persisted Desert toggle
+#include "category_gate.h"   // acabCategoryEnabled: the toggle's say over the mesh relay and LED
 #include "acab_version.h"
 #include "acab_banner.h"
 #include "acab_ble_service.h"
@@ -66,8 +67,10 @@ static bool otaRuntimeHealthy() {
     return millis() >= 20000 && acabScannerHealthy();
 }
 
-// Scanner sink: forward every hit to the app (if connected) and the mesh, blink the
-// LED on first sighting.
+// Scanner sink: forward every hit to the app (if connected); relay it over the mesh and blink
+// the LED on first sighting only while its category is switched on. Desert mode makes the
+// classifiers emit rows for switched-off categories so the app can show them; acabCategoryEnabled
+// (category_gate.h, shared with the beacon board's buzzer) keeps those off the mesh and the LED.
 static void onDetection(const AcabDetection& d0, bool isNew) {
     AcabDetection d = d0;
     // Final privacy gate at the transmission boundary. Shared scanner rows may have
@@ -84,14 +87,15 @@ static void onDetection(const AcabDetection& d0, bool isNew) {
     }
 
     acabBleNotifyDetection(d, isNew);   // stream to the app over BLE, same as oui-spy
-    meshLinkSend(d, isNew);             // and over the Meshtastic uplink
+    const bool categoryOn = acabCategoryEnabled(d);
+    if (categoryOn) meshLinkSend(d, isNew);   // and over the Meshtastic uplink
     if (isNew) {
         char mac[18];
         acabFormatMac(d.mac, mac);
         Serial.printf("[ACAB] %-16s %-4s %s rssi=%d conf=%d\n",
                       acabTypeLabel(d.type), acabSourceLabel(d.src), mac,
                       d.rssi, d.confidence);
-        if (gLedEnabled) gBlinkReqMs = millis();   // loop()'s LED state machine services it; never sleep here
+        if (gLedEnabled && categoryOn) gBlinkReqMs = millis();   // loop()'s LED state machine services it; never sleep here
     }
 }
 

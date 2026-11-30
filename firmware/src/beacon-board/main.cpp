@@ -24,6 +24,7 @@
 #include "drone_detect.h"
 #include "netcam_detect.h"
 #include "desert_detect.h"   // desertRestoreEnabled: persisted Desert toggle
+#include "category_gate.h"   // acabCategoryEnabled: the toggle's say over the buzzer and LED
 #include "acab_ble_service.h"
 #include "alerts.h"
 #include "det_log.h"
@@ -52,46 +53,11 @@ static const uint32_t kBatteryStartupSettleMs = 100;
 
 // Scanner sink: send each detection to the app, the buzzer, and serial.
 // In Desert mode the classifiers run regardless of their toggle (so real types still show), but
-// the toggle keeps gating whether we ALERT.
-// (Motorola/LE-gear OUI hits report as ACAB_AXON_BODYCAM, so the body-cam case
-// gates them too - there is no separate police type.)
-//
-// EVERY DESERT-FORCED CLASSIFIER NEEDS AN ARM HERE. flock, drone, glasses, tracker and axon all
-// self-gate with `if (!gEnabled.on && !desertIsEnabled()) return false;`, so with Desert on they
-// emit with their category toggle OFF and this gate is the toggle's only remaining job. Until
-// 2026-08-25 the switch covered 3 of the 7 toggle-bearing types, so ACAB_FLOCK_CAMERA /
-// ACAB_FLOCK_RAVEN / ACAB_DRONE / ACAB_GLASSES fell through to `default: return true` and a board
-// whose owner had switched "ALPR cameras" (or drones, or glasses) off still cawed at every Flock
-// camera it passed: exactly the "why is it beeping" failure the netcam note below says this layer
-// must not leave to the detector. ACAB_NEARBY_DEVICE and ACAB_WATCHED stay on the default on
-// purpose - Desert itself and starring a MAC ARE the opt-in, so there is no separate toggle to
-// honour.
-static bool alertTypeEnabled(AcabDeviceType t) {
-    // A new device class must be considered here, not silently inherit "alert anyway". This trips
-    // the build rather than letting the next type ship as a muted-category beep.
-    static_assert(ACAB_TYPE_COUNT == 11,
-                  "new AcabDeviceType: give it an arm in alertTypeEnabled, or confirm that "
-                  "alerting regardless of any toggle is right for it, then bump this count");
-    switch (t) {
-        case ACAB_TRACKER:      return trackerIsEnabled();
-        case ACAB_AXON_BODYCAM: return axonIsEnabled();
-        case ACAB_FLOCK_CAMERA:                       // one "ALPR cameras" toggle covers both
-        case ACAB_FLOCK_RAVEN:  return flockIsEnabled();
-        case ACAB_DRONE:        return droneIsEnabled();
-        case ACAB_GLASSES:      return glassesIsEnabled();
-        // Network cameras are opt-in like the categories above, so the BUZZER honours the same
-        // toggle. The detector self-gates upstream, so nothing should reach here with the opt-in
-        // off, but this layer should not depend on that: an alert path that beeps for a category
-        // the user switched off is the kind of thing that only shows up as "why is it beeping at
-        // my house".
-        case ACAB_NETCAM:       return netcamIsEnabled();
-        default:                return true;
-    }
-}
-
+// the toggle keeps gating whether we ALERT: acabCategoryEnabled (category_gate.h), the gate
+// mesh-detect's sink shares.
 static void onDetection(const AcabDetection& d, bool isNew) {
     acabBleNotifyDetection(d, isNew);
-    if (alertTypeEnabled(d.type)) alertsSignal(d.type, isNew);
+    if (acabCategoryEnabled(d)) alertsSignal(d.type, isNew);
 
     if (isNew) {
         char mac[18];

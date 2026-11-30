@@ -94,6 +94,27 @@ final class AppReviewDataTests: XCTestCase {
         XCTAssertEqual(try body(.tracker, "Tracker\u{202E}"), "Detected nearby, 72% confidence.")
     }
 
+    /// FAILS on the old gate, which asked only about the row's own category: the first line, a
+    /// starred tracker with only the watched switch on.
+    /// TWIN: android AppReviewDataTest starredDeviceAlertsUnderWatchedWhenItsOwnCategoryIsOff.
+    func testStarredDeviceAlertsUnderWatchedWhenItsOwnCategoryIsOff() throws {
+        let onlyWatched: (DeviceType) -> Bool = { $0 == .watched }
+        XCTAssertEqual(DetectionNotifier.alertCategory(for: .tracker, watched: true,
+                                                       isEnabled: onlyWatched), .watched)
+        XCTAssertNil(DetectionNotifier.alertCategory(for: .tracker, watched: false,
+                                                     isEnabled: onlyWatched))
+        let onlyTracker: (DeviceType) -> Bool = { $0 == .tracker }
+        XCTAssertEqual(DetectionNotifier.alertCategory(for: .tracker, watched: true,
+                                                       isEnabled: onlyTracker), .tracker)
+        XCTAssertNil(DetectionNotifier.alertCategory(for: .axonBodyCam, watched: true,
+                                                     isEnabled: onlyTracker))
+        // The alert is titled for the category it went out under; the body still names the device.
+        let text = DetectionNotifier.alertText(for: try detection(type: .tracker, name: "AirTag"),
+                                               as: .watched, redact: false)
+        XCTAssertEqual(text.title, "Watched device")
+        XCTAssertEqual(text.body, "AirTag detected, 72% confidence.")
+    }
+
     /// FAILS on the old notifier, which posted the category and the device name whatever the
     /// in-app switch said. The sentence is also the hidden-previews placeholder, so it is pinned
     /// literally. TWIN: android AppReviewDataTest redactedAlertIsGeneric.

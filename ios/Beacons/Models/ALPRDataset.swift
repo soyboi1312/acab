@@ -217,6 +217,22 @@ final class ALPRStore: ObservableObject {
     nonisolated static let maxManifestBytes = 64 * 1024
     nonisolated static let maxDatasetBytes = 8 * 1024 * 1024
 
+    /// How long the app waits between manifest checks it makes BY ITSELF (launch, the layer
+    /// switched on). The dataset's version is a calendar day, so asking more often learns nothing,
+    /// and every request tells the host that this address opened the app. `refreshNow()`, the
+    /// settings panel's "check for updates", is the user asking and is not held to this.
+    /// TWIN: android ALPR_AUTO_CHECK_MS, the same day.
+    nonisolated static let autoCheckInterval: TimeInterval = 24 * 60 * 60
+
+    /// True when the automatic path should make its manifest request: no dataset is loaded, no
+    /// check ever completed, the last one is at least `autoCheckInterval` old, or the clock went
+    /// backwards past it. TWIN: android alprAutoCheckDue.
+    nonisolated static func autoCheckDue(lastChecked: Date?, now: Date, cacheLoaded: Bool) -> Bool {
+        guard cacheLoaded, let lastChecked else { return true }
+        let age = now.timeIntervalSince(lastChecked)
+        return age < 0 || age >= autoCheckInterval
+    }
+
     private init() {
         // Nil-check, not bool(forKey:): a missing value is a fresh install and takes the
         // shipped default (ON), while a stored Bool is an explicit past choice and wins.
@@ -499,10 +515,15 @@ final class ALPRStore: ObservableObject {
 
     // MARK: fetch + cache
 
-    /// Freshen the dataset if the layer is on. Non-blocking, failure-tolerant: a bad network or
-    /// hash mismatch leaves the cached points in place and never throws into the UI.
+    /// Freshen the dataset if the layer is on and an automatic check is due (`autoCheckDue`).
+    /// Non-blocking, failure-tolerant: a bad network or hash mismatch leaves the cached points in
+    /// place and never throws into the UI. Callers run it AFTER `loadFromDisk()` (init and
+    /// setEnabled both do), so the gate and fetch() see the cache that is really there: a call
+    /// made before the disk load used to find no nodes and download the whole dataset again.
     func refresh() {
-        guard enabled else { return }
+        guard enabled,
+              Self.autoCheckDue(lastChecked: lastChecked, now: Date(), cacheLoaded: !nodes.isEmpty)
+        else { return }
         if fetchSlot.isRunning {
             restartWanted = true
             return

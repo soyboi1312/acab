@@ -1364,12 +1364,18 @@ internal class HistTime(val basis: TimeBasis, val sortKey: Long)
 /** One unanchored record held back until the drain closes and the boot bounds are known. */
 private class PendingBracket(val id: String, val boot: Long, val ms: Long, val seq: Long)
 
+/** A stored row's last-seen stamp: its "_ls", or [firstSeen] for a row written before that key
+ *  existed. Never earlier than [firstSeen], whatever the file says. */
+internal fun storedLastSeen(o: JSONObject, firstSeen: Long): Long =
+    o.optLong("_ls", firstSeen).coerceAtLeast(firstSeen)
+
 /** One lock-consistent row captured for the sealed detection-store write. Closest-approach
  * coordinate and RSSI are one pair: persisting either alone can move the pin on a weaker sample
  * after relaunch. */
 private data class PersistedDetectionRow(
     val detection: Detection,
     val firstSeen: Long?,
+    val lastSeen: Long?,
     val histTime: HistTime?,
     val observerCoord: Pair<Double, Double>?,
     val bestRssi: Int?,
@@ -4293,6 +4299,9 @@ class AcabBleManager(private val context: Context) {
                 autoReconnecting = false
                 reconnectClientArmed = false
                 connectGen++
+                // Every link starts at the ATT default. onMtuChanged only ever raises this, so a
+                // link whose MTU request is refused must not cut OTA chunks to the last link's size.
+                negotiatedMtu = 23
                 // Every link starts its own buffer handshake, even one whose predecessor was closed
                 // without cleanup() (connect(), the watchdog, the bond-retry receiver).
                 startupHandshakeStarted = false
@@ -5883,7 +5892,7 @@ class AcabBleManager(private val context: Context) {
         // PERSISTED across launches, so a device seen in any earlier session was never first again
         // and could never notify. The notifier owns the dedup via its per-device cooldown.
         if (!d.hist && DetectionNotifier.anyEnabled(context) && !placeRuleMutesAlerts(d.mac)) {
-            notifier.notifyIfNeeded(d, _redactLockScreen.value)
+            notifier.notifyIfNeeded(d, isWatched(d.mac), _redactLockScreen.value)
         }
     }
 
@@ -9193,6 +9202,7 @@ class AcabBleManager(private val context: Context) {
                 PersistedDetectionRow(
                     detection = d,
                     firstSeen = firstSeenAt[d.id],
+                    lastSeen = lastSeenAt[d.id],
                     histTime = histTime[d.id],
                     observerCoord = capturedLoc[d.id],
                     bestRssi = bestRssi[d.id],
@@ -9220,9 +9230,13 @@ class AcabBleManager(private val context: Context) {
                 if (seq < persistSeqWritten) return@withLock true
                 val text = runCatching {
                     val arr = JSONArray()
-                    for ((d, fs, ht, coord, peak) in snapshot) {
+                    for ((d, fs, ls, ht, coord, peak) in snapshot) {
                         val o = detectionToJson(d)
                         fs?.let { o.put("_fs", it) }
+                        // Last-seen rides beside first-seen (storedLastSeen reads it back). Only
+                        // "_fs" was written until 2026-11-30, so every relaunch reset a row's
+                        // last sighting to its first. TWIN: iOS StoredRow.lastSeen.
+                        ls?.let { o.put("_ls", it) }
                         // Time quality is derived from the whole batch a record arrived in, and
                         // that batch is gone by the next launch, so it has to ride along with the
                         // row. Without it a bracketed record reloads as "time unknown" and the
@@ -9332,7 +9346,7 @@ class AcabBleManager(private val context: Context) {
                     if (d == null) { skipped++; continue }
                     val fs = o.optLong("_fs", System.currentTimeMillis())
                     firstSeenAt[d.id] = fs
-                    lastSeenAt[d.id] = fs
+                    lastSeenAt[d.id] = storedLastSeen(o, fs)
                     rssiHistory.getOrPut(d.id) { mutableListOf() }.add(d.rssi)
                     store[d.id] = d
                     // The observer pin. The whole decision (a saved pair only with its saved peak,

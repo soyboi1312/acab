@@ -259,6 +259,10 @@ the Heltec. Then check a node on the target channel for the incoming
 > so you get one message per device, not a stream. To fire again, restart the
 > advertiser or wait a minute.
 
+> Only categories that are switched on are relayed. With Desert mode on, the app also
+> shows devices from categories you switched off, and ordinary nearby devices; none of
+> those go out over the mesh.
+
 ## Troubleshooting
 
 **Browser says "port is already open" / `InvalidStateError`.** Chrome is holding

@@ -42,6 +42,19 @@ internal fun trustedAlprRedirect(current: String, location: String): String? = r
     URL(URL(current), location).toString()
 }.getOrNull()?.takeIf(::isTrustedAlprUrl)
 
+/** How long the app waits between manifest checks it makes BY ITSELF (process start, the layer
+ *  switched on). The dataset's version is a calendar day, so asking more often learns nothing, and
+ *  every request tells the host that this address opened the app. The settings row's "check for
+ *  updates" is the user asking and is not held to this. iOS twin: ALPRStore.autoCheckInterval,
+ *  the same day. */
+internal const val ALPR_AUTO_CHECK_MS = 24L * 60 * 60 * 1000
+
+/** True when the automatic path should make its manifest request: no dataset is loaded, no check
+ *  ever completed, the last one is at least [ALPR_AUTO_CHECK_MS] old, or the clock went backwards
+ *  past it. iOS twin: ALPRStore.autoCheckDue(lastChecked:now:cacheLoaded:). */
+internal fun alprAutoCheckDue(lastCheckedMs: Long?, nowMs: Long, cacheLoaded: Boolean): Boolean =
+    !cacheLoaded || lastCheckedMs == null || nowMs - lastCheckedMs !in 0 until ALPR_AUTO_CHECK_MS
+
 /** Dataset freshness includes the content digest and parsed wire format, not only the display
  * date. ALP3 and ALP4 may be published on the same day; comparing only `updated` would strand an
  * installed ALP3 cache after the ALP4 manifest appears. */
@@ -177,8 +190,9 @@ internal const val ALPR_MANIFEST_MAX_CONTAINERS = 512
  * WHY. Android's org.json parses nested values by recursion with no depth limit. A manifest under
  * the 64 KB read cap that opens a few thousand arrays throws StackOverflowError, which is an
  * Error, not an Exception, so doFetch's catch let it escape and the default handler killed the
- * app. The layer is on by default and the manifest is fetched on every start, so a compromised
- * soyboi.tech could crash the app on every online launch (security review 2026-09-29).
+ * app. The layer is on by default and the manifest was then fetched on every start (it is at most
+ * daily now, [alprAutoCheckDue]), so a compromised soyboi.tech could crash the app on every online
+ * launch (security review 2026-09-29).
  *
  * WHY A COUNT AND NOT A DEPTH SCAN. Nesting depth can never exceed the number of opening
  * characters, so this bound holds whatever org.json accepts. A string-aware depth scan does not:
@@ -402,7 +416,7 @@ class AlprStore private constructor(context: Context) {
         }
     }
 
-    /** Disk load + network freshen, sequenced in ONE IO coroutine. Off the caller's thread:
+    /** Disk load + network freshen (when one is due, [alprAutoCheckDue]), sequenced in ONE IO coroutine. Off the caller's thread:
      *  this is called from composition / a chip tap, and the synchronous ~1 MB readBytes +
      *  238k-int parse was a guaranteed main-thread hitch (and StrictMode DiskReadViolation)
      *  right on the Map tab transition. Sequencing load before fetch under the one [fetchGate]
@@ -428,7 +442,10 @@ class AlprStore private constructor(context: Context) {
         scope.launch {
             try {
                 loadFromDisk(gen)
-                doFetch(gen)
+                // The automatic path: at most one manifest request a day while a dataset is
+                // loaded. refresh(), the settings row, goes straight to doFetch.
+                if (alprAutoCheckDue(_lastChecked.value, System.currentTimeMillis(),
+                        _nodes.value.isNotEmpty())) doFetch(gen)
             } finally {
                 finishFetchAndRestartIfNeeded()
             }

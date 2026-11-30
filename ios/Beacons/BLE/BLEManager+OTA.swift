@@ -241,11 +241,27 @@ extension BLEManager {
                 return await fail("The download was the wrong size, so it wasn't installed.")
             }
             if cap > 0 { data.reserveCapacity(cap) }
+            var shownPct = 0
             for try await byte in bytes {
                 data.append(byte)
                 if data.count > cap {
                     // Server kept sending past the ceiling; stop buffering and reject.
                     return await fail("The download was the wrong size, so it wasn't installed.")
+                }
+                // Coarse progress for the combined bar (combinedS3RealSub), looked at once per
+                // 16 KiB so the per-byte loop stays cheap. This used to stay at 0 for the whole
+                // download. Only while this run still owns a .downloading state.
+                if data.count & 0x3FFF == 0, expectedSize > 0 {
+                    let pct = min(100, data.count * 100 / expectedSize)
+                    if pct > shownPct {
+                        shownPct = pct
+                        await MainActor.run {
+                            guard self.otaGeneration == generation,
+                                  self.otaOwnerPeripheralID == ownerID,
+                                  case .downloading = self.otaState else { return }
+                            self.otaState = .downloading(pct: pct)
+                        }
+                    }
                 }
             }
         } catch {

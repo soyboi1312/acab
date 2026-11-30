@@ -6905,7 +6905,8 @@ final class BLEManager: NSObject, ObservableObject {
         // again and could never notify. The notifier owns the dedup via its per-device cooldown,
         // which is what the settings copy actually promises.
         if !d.isHistory, !alertsHeld, DetectionNotifier.anyEnabled {
-            notifier.notifyIfNeeded(d, redact: settingsRedactLockScreen)
+            notifier.notifyIfNeeded(d, watched: watchedMacSet.contains(d.loweredMac),
+                                    redact: settingsRedactLockScreen)
         }
         // Drive mode: push the live count to the Dynamic Island / Lock Screen. History never
         // updates. A brand-new device escalates (immediate), but only for the categories that

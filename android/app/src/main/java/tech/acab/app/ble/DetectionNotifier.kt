@@ -173,7 +173,8 @@ class DetectionNotifier(private val ctx: Context) {
     )
 
     /**
-     * Post for a detection if its category is on and the rate limits allow.
+     * Post for a detection if its category is on, or it is [watched] and the watched category is
+     * on ([detectionAlertCategory]), and the rate limits allow.
      *
      * LOCK SCREEN. Every alert is VISIBILITY_PRIVATE with the generic public version, so the
      * system's own "sensitive notifications" setting decides what a locked phone shows. Never
@@ -187,10 +188,10 @@ class DetectionNotifier(private val ctx: Context) {
      * moved to public-version-only redaction; it is back because a PRIVATE alert's locked face
      * now follows the system setting whether this switch is on or off.
      */
-    fun notifyIfNeeded(d: Detection, redact: Boolean) {
+    fun notifyIfNeeded(d: Detection, watched: Boolean, redact: Boolean) {
         if (d.hist) return                             // an offline replay is not a live event
         if (d.type == DeviceType.NEARBY_DEVICE) return // Desert rows are ambient, never an alert
-        if (!isEnabled(ctx, d.type)) return
+        val category = detectionAlertCategory(d.type, watched) { isEnabled(ctx, it) } ?: return
         if (!hasPostPermission(ctx)) return
 
         val now = System.currentTimeMillis()
@@ -204,7 +205,7 @@ class DetectionNotifier(private val ctx: Context) {
         lastAt.set(now)
         pruneCooldowns(now)
 
-        val (title, body) = detectionAlertText(d.type, d.displayName, d.confidence, redact)
+        val (title, body) = detectionAlertText(d.type, d.displayName, d.confidence, redact, category)
         val b = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_beacons)
             .setContentTitle(title)
@@ -283,6 +284,26 @@ class DetectionNotifier(private val ctx: Context) {
  *  DetectionNotifier.alertIdentifier(_:), lowercased the same way. */
 private fun alertId(mac: String): Int = mac.lowercase().hashCode()
 
+/**
+ * The category an alert for a row of [type] goes out under, or null for no alert. The row's own
+ * category wins. A device on the watchlist whose own category is off still alerts, under WATCHED,
+ * while that switch is on: the board synthesizes a WATCHED row only when no signature claimed the
+ * advert (docs/ble-protocol.md), so a starred tracker or body cam arrives under its own type and
+ * the row type alone never says the user starred it. Gating on the type meant "devices you watch"
+ * never fired for exactly those devices. Pure, so AppReviewDataTest pins it.
+ *
+ * iOS twin: DetectionNotifier.alertCategory(for:watched:isEnabled:), the same rule.
+ */
+internal fun detectionAlertCategory(
+    type: DeviceType,
+    watched: Boolean,
+    isEnabled: (DeviceType) -> Boolean,
+): DeviceType? = when {
+    isEnabled(type) -> type
+    watched && isEnabled(DeviceType.WATCHED) -> DeviceType.WATCHED
+    else -> null
+}
+
 /** Title and body of a locked phone's generic alert, and of every alert while the redact switch
  *  is on. The body sentence is shared with iOS (app review 2026-10-12 S6: its
  *  hiddenPreviewsBodyPlaceholder and its redacted alert body). */
@@ -293,7 +314,9 @@ internal const val REDACTED_ALERT_BODY = "Something was detected nearby."
  * The alert's title and body. Pure, so the casing and the redaction rule are pinned in a JVM
  * test (AppReviewDataTest).
  *
- * TITLE: the category in sentence case, [DeviceType.inlineLabel] with its first letter raised
+ * TITLE: the category the alert goes out under ([titleType], from [detectionAlertCategory]: the
+ * row's own, or WATCHED for a starred device whose own category is off) in sentence case,
+ * [DeviceType.inlineLabel] with its first letter raised
  * ("ALPR camera", "Body cam", "Recording glasses"), never [DeviceType.label], which mixes Title
  * Case ("ALPR Camera", "Body Camera") with sentence case and put both conventions in one shade.
  * Same transform as a row title (rowTitleCase). Shared rule with iOS (app review 2026-10-12 S5).
@@ -302,21 +325,22 @@ internal const val REDACTED_ALERT_BODY = "Something was detected nearby."
  * characters or bidi overrides to reshape or spoof the banner, so it is stripped here
  * (notification text only; the log rows render the raw name). A name that strips to nothing, or
  * that is only the category label ([displayName]'s last fallback), reads "Detected nearby"; the
- * comparison is with [DeviceType.label] exactly, not with the title.
+ * comparison is with the row's own [DeviceType.label] exactly, not with the title.
  *
- * iOS twin: DetectionNotifier.alertText(for:redact:), the same title, body and redaction rule.
+ * iOS twin: DetectionNotifier.alertText(for:as:redact:), the same title, body and redaction rule.
  */
 internal fun detectionAlertText(
     type: DeviceType,
     displayName: String,
     confidence: Int,
     redact: Boolean,
+    titleType: DeviceType = type,
 ): Pair<String, String> {
     if (redact) return REDACTED_ALERT_TITLE to REDACTED_ALERT_BODY
     val who = notificationSafeName(displayName).ifBlank { type.label }
     val body = if (who == type.label) "Detected nearby, $confidence% confidence."
                else "$who detected, $confidence% confidence."
-    return rowTitleCase(type.inlineLabel) to body
+    return rowTitleCase(titleType.inlineLabel) to body
 }
 
 /**

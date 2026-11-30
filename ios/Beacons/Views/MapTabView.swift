@@ -3051,7 +3051,7 @@ struct MapTabView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("known ALPR cameras",
                                isOn: Binding(get: { alpr.enabled },
-                                             set: { alpr.setEnabled($0); if $0 { alpr.refresh() } }))
+                                             set: { alpr.setEnabled($0) }))
                             .font(ACABTheme.font(.body))
                         Text("draws community-mapped camera locations, on by default. the dataset is one offline download; no location, viewport, or detection data is attached, and the site host sees an ordinary web request. pins are mapped locations, not live detections.")
                             .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)

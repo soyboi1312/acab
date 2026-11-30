@@ -184,7 +184,8 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: - Posting
 
-    /// Post for a detection if its category is on and the rate limits allow.
+    /// Post for a detection if its category is on, or it is `watched` and the watched category is
+    /// on (`alertCategory`), and the rate limits allow.
     ///
     /// NOT gated on the caller's first-sighting edge, deliberately. See the type comment.
     ///
@@ -195,11 +196,11 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// nothing (alertText), unlocked too, because iOS posts one text per alert and gives no
     /// separate locked version the way Android's public version does. The switch's subtitle says
     /// alerts drop their details; a quieter alert than the user expects is the safe side.
-    func notifyIfNeeded(_ d: Detection, redact: Bool) {
+    func notifyIfNeeded(_ d: Detection, watched: Bool, redact: Bool) {
         guard authorized,
               !d.isHistory,                       // an offline replay is not a live event
               d.type != .nearbyDevice,            // Desert rows are ambient, never an alert
-              Self.isEnabled(d.type)
+              let category = Self.alertCategory(for: d.type, watched: watched, isEnabled: Self.isEnabled)
         else { return }
 
         let now = Date()
@@ -214,7 +215,7 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
         lastNotifiedAt = now
         pruneCooldowns(now)
 
-        let text = Self.alertText(for: d, redact: redact)
+        let text = Self.alertText(for: d, as: category, redact: redact)
         let content = UNMutableNotificationContent()
         content.title = text.title
         content.body = text.body
@@ -236,14 +237,32 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// The category an alert for a row of `type` goes out under, or nil for no alert. The row's
+    /// own category wins. A device on the watchlist whose own category is off still alerts, under
+    /// `.watched`, while that switch is on: the board synthesizes a watched row only when no
+    /// signature claimed the advert (docs/ble-protocol.md), so a starred tracker or body cam
+    /// arrives under its own type and the row type alone never says the user starred it. Gating on
+    /// the type meant "devices you watch" never fired for exactly those devices. Pure, so
+    /// AppReviewDataTests pins it.
+    /// TWIN: android DetectionNotifier.kt detectionAlertCategory, the same rule.
+    static func alertCategory(for type: DeviceType, watched: Bool,
+                              isEnabled: (DeviceType) -> Bool) -> DeviceType? {
+        if isEnabled(type) { return type }
+        if watched, isEnabled(.watched) { return .watched }
+        return nil
+    }
+
     /// An alert's title and body. Pure, so AppReviewDataTests pins it. With `redact` it names
-    /// nothing: "beacons" over redactedBody. Otherwise the title is the category in sentence case
+    /// nothing: "beacons" over redactedBody. Otherwise the title is the category the alert goes
+    /// out under (`titleType`, from alertCategory: the row's own, or `.watched` for a starred
+    /// device whose own category is off) in sentence case
     /// (inlineLabel through DeviceView.sentenceCaseRowTitle: "ALPR camera", "Body cam", "Drone"),
     /// the casing row titles use; `label` mixed Title Case and sentence case in one shade.
     /// TWIN: android DetectionNotifier.kt detectionAlertText, the same title AND body rule.
-    static func alertText(for d: Detection, redact: Bool) -> (title: String, body: String) {
+    static func alertText(for d: Detection, as titleType: DeviceType? = nil,
+                          redact: Bool) -> (title: String, body: String) {
         if redact { return ("beacons", redactedBody) }
-        let title = DeviceView.sentenceCaseRowTitle(d.type.inlineLabel)
+        let title = DeviceView.sentenceCaseRowTitle((titleType ?? d.type).inlineLabel)
         // The name is radio-controlled: any nearby device can broadcast newlines or bidi overrides
         // to spoof banner text, so it is stripped here (notification text only; rows render the
         // raw name). A name that strips to nothing reads as no name.

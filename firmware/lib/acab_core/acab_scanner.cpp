@@ -224,6 +224,9 @@ static void saveIgnoreList() {
     p.begin("acab-ignore", false);
     p.putInt("n", gIgnoreCount);
     if (gIgnoreCount > 0) p.putBytes("macs", gIgnore, (size_t)gIgnoreCount * 6);
+    // An emptied list must not leave its last MACs readable in NVS: the count alone used to go
+    // to 0 and the blob stayed. isKey first, because remove() logs an error for a missing key.
+    else if (p.isKey("macs")) p.remove("macs");
     p.end();
 }
 
@@ -254,6 +257,7 @@ static void saveWatchList() {
     p.begin("acab-watch", false);
     p.putInt("n", gWatchCount);
     if (gWatchCount > 0) p.putBytes("macs", gWatch, (size_t)gWatchCount * 6);
+    else if (p.isKey("macs")) p.remove("macs");   // see saveIgnoreList
     p.end();
 }
 
