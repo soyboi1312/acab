@@ -369,6 +369,42 @@ final class MuteAndNearbyPolicyTests: XCTestCase {
         XCTAssertNil(muteRuleIndex(for: anotherId, in: [rule]))
     }
 
+    /// A body cam's id rule records the address it was made at for the phone alone: the overlap
+    /// rule and the managed list read it, the board is never sent it, and it covers no row.
+    /// FAILS if that address starts being sent (the F08 failure: every cam on a shared address
+    /// would be dropped), or stops being recorded.
+    func testABodyCamRuleKeepsItsAddressOnThePhoneOnly() throws {
+        let cam = try wireRow(type: 3, mac: "C2:10:20:30:40:50", id: "X6039A7K2")
+        let other = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K3")
+        let idless = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: nil)
+        let rule = muteRuleSeed(for: cam, replacing: nil)
+        XCTAssertEqual(rule.address, "c2:10:20:30:40:50")
+        XCTAssertNil(rule.droneMac)
+        XCTAssertEqual(boardMuteEntries([rule]), ["14:0a:ba:5b:58:dd"])
+        XCTAssertEqual(muteSlots(rule), 1)
+        XCTAssertFalse(rule.covers(other)); XCTAssertFalse(rule.covers(idless))
+        XCTAssertEqual(rule.reach, EntryReach(own: "14:0a:ba:5b:58:dd", idlessAddress: nil, madeAt: "c2:10:20:30:40:50"))
+        // A star on the address's own row overlaps it; a star on the other cam does not.
+        XCTAssertTrue(entriesOverlap(new: watchSeed(for: idless).reach, existing: rule.reach, keysAtNewEntry: []))
+        XCTAssertFalse(entriesOverlap(new: watchSeed(for: other).reach, existing: rule.reach, keysAtNewEntry: []))
+        // A drone's rule keeps its address where the board is sent it, and needs no second field.
+        let drone = try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: "1581F5FKD229C00A1234")
+        XCTAssertNil(muteRuleSeed(for: drone, replacing: nil).address)
+        // A list stored before this field loads, and so does one stored with it.
+        let stored = Data(#"[{"mac":"14:0a:ba:5b:58:dd","label":"cam","address":"c2:10:20:30:40:50"},{"mac":"aa:bb:cc:dd:ee:ff","label":"old"}]"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode([IgnoredDevice].self, from: stored).map(\.address), ["c2:10:20:30:40:50", nil])
+    }
+
+    /// The batch mute's result line carries the single mute's caveat when a body cam was muted by
+    /// its serial. TWIN: android MuteIdentityTest, the same three strings byte for byte.
+    func testBatchMuteMessageNamesTheSerialBodyCamLimit() {
+        XCTAssertEqual(batchMuteMessage(muted: 1, refused: 0, bodyCamBySerial: false),
+                       "1 device muted. Existing history was kept.")
+        XCTAssertEqual(batchMuteMessage(muted: 3, refused: 0, bodyCamBySerial: true),
+                       "3 devices muted. Existing history was kept. A beacon on firmware 2.2.4 or older can't mute a body cam by its serial number, so it keeps sounding for the body cams muted here until you update it.")
+        XCTAssertEqual(batchMuteMessage(muted: 2, refused: 1, bodyCamBySerial: false), "2 muted; 1 couldn't be muted.")
+    }
+
     /// The lists are kept exclusive, but a row starred by its id can still sit under a rule on its
     /// address. The ingest gate is this same function, so the star wins there as in the Log and
     /// Map. FAILS if the projection lets a mute on the address beat a star on the id.

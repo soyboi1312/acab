@@ -1325,11 +1325,12 @@ struct DetectionsView: View {
         // devices, and per address three of them read "1 device muted".
         let requested = Set(picks.map(\.listKey)).count
         let muted = max(0, requested - refused)
+        // A body cam among the picks that is now muted by its serial: the board is sent that key
+        // alone, so the message carries the same caveat as the single mute's sheet.
+        let bySerial = picks.contains { $0.type == .axonBodyCam && $0.idKey != nil && ble.muteRule(for: $0)?.mac == $0.idKey }
         exportProblem = ExportProblem(
             title: refused == 0 ? "Devices muted" : "Some devices weren't muted",
-            message: refused == 0
-                ? "\(muted) device\(muted == 1 ? "" : "s") muted. Existing history was kept."
-                : "\(muted) muted; \(refused) couldn't be muted."
+            message: batchMuteMessage(muted: muted, refused: refused, bodyCamBySerial: bySerial)
         )
         exitSelect()
     }

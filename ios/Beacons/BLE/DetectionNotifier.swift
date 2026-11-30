@@ -287,7 +287,8 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: - Withdrawal (Clear log, mute, unwatch)
 
-    /// Every detection notification's identifier starts with this (one per MAC, see notifyIfNeeded).
+    /// Every detection notification's identifier starts with this (one per alert key, see
+    /// alertIdentifier and Detection.alertKey).
     static let identifierPrefix = "acab.det."
 
     /// The detection-notification identifiers among `ids`. Scoped by prefix rather than removing

@@ -226,6 +226,38 @@ class MuteIdentityTest {
         assertFalse(managedIndexSaysMuted(index, anotherId) { true })
     }
 
+    /** A body cam's id rule records the address it was made at for the phone alone: the overlap
+     *  rule and the managed list read it, the board is never sent it, and it covers no row.
+     *  FAILS if that address starts being sent (the F08 failure: every cam on a shared address
+     *  would be dropped), or stops being recorded. */
+    @Test fun aBodyCamRule_keepsItsAddressOnThePhoneOnly() {
+        val cam = wireRow(3, "C2:10:20:30:40:50", "X6039A7K2")
+        val other = wireRow(3, "c2:10:20:30:40:50", "X6039A7K3")
+        val idless = wireRow(3, "c2:10:20:30:40:50", null)
+        val rule = muteRuleSeed(cam, null)
+        assertEquals("c2:10:20:30:40:50", rule.address)
+        assertNull(rule.droneMac)
+        assertEquals(listOf("14:0a:ba:5b:58:dd"), boardMuteEntries(listOf(rule)))
+        assertEquals(1, muteSlots(rule))
+        assertFalse(rule.covers(other)); assertFalse(rule.covers(idless))
+        assertEquals(EntryReach("14:0a:ba:5b:58:dd", null, "c2:10:20:30:40:50"), rule.reach)
+        // A star on the address's own row overlaps it; a star on the other cam does not.
+        assertTrue(entriesOverlap(watchSeed(idless).reach, rule.reach, emptySet()))
+        assertFalse(entriesOverlap(watchSeed(other).reach, rule.reach, emptySet()))
+        // A drone's rule keeps its address where the board is sent it, and needs no second field.
+        assertNull(muteRuleSeed(wireRow(4, "60:60:1f:11:22:33", "1581F5FKD229C00A1234"), null).address)
+    }
+
+    /** The batch mute's result line carries the single mute's caveat when a body cam was muted by
+     *  its serial. TWIN: iOS MuteAndNearbyPolicyTests, the same three strings byte for byte. */
+    @Test fun batchMuteMessage_namesTheSerialBodyCamLimit() {
+        assertEquals("1 device muted. Existing history was kept.", batchMuteMessage(1, 0, false))
+        assertEquals(
+            "3 devices muted. Existing history was kept. A beacon on firmware 2.2.4 or older can't mute a body cam by its serial number, so it keeps sounding for the body cams muted here until you update it.",
+            batchMuteMessage(3, 0, true))
+        assertEquals("2 muted; 1 couldn't be muted.", batchMuteMessage(2, 1, false))
+    }
+
     /** The lists are kept exclusive, but a row starred by its id can still sit under a rule on its
      *  address. The star wins at the ingest gate as in the projections.
      *  FAILS if a mute on the address beats a star on the id in either. */

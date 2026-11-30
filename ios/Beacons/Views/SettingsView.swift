@@ -3076,7 +3076,7 @@ struct DeviceView: View {
     /// One row of the watched or the muted list. `mutedScope` nil = a starred row; a muted row
     /// passes its `scopeLabel`, which shows as the third line. `mac` is the stored entry the
     /// buttons act on; `address` is the line drawn under the name when it is not that entry (an
-    /// id star, and a muted drone's rule, show the address the row had rather than its id key).
+    /// id star and an id rule show the address the row had rather than its id key).
     private func managedRow(label: String, mac: String, address: String? = nil,
                             mutedScope: String?) -> some View {
         let muted = mutedScope != nil
@@ -3156,7 +3156,7 @@ struct DeviceView: View {
                 }
             }
             ForEach(ble.ignored) { dev in
-                managedRow(label: dev.label, mac: dev.mac, address: dev.droneMac,
+                managedRow(label: dev.label, mac: dev.mac, address: dev.address ?? dev.droneMac,
                            mutedScope: dev.scopeLabel)
                 if dev.id != ble.ignored.last?.id { Divider().overlay(ACABTheme.line) }
             }

@@ -3849,9 +3849,9 @@ private fun IgnoredCard(
                     Text(managedDeviceName(dev.label),
                         color = Acab.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     // An identifier: the instrument face (R16) at the line's own size, as iOS
-                    // sets the managed MAC (a monospaced-design site, which resolves to it). A
-                    // muted drone's rule shows the address it was muted on rather than its id key.
-                    Text((dev.droneMac ?: dev.mac).uppercase(), color = Acab.faint, fontSize = 11.sp, fontFamily = JetBrainsMono)
+                    // sets the managed MAC (a monospaced-design site, which resolves to it). An
+                    // id rule shows the address its row had rather than its id key.
+                    Text((dev.address ?: dev.droneMac ?: dev.mac).uppercase(), color = Acab.faint, fontSize = 11.sp, fontFamily = JetBrainsMono)
                     Text(dev.scopeLabel.uppercase(), color = Acab.faint, fontSize = 9.sp,
                         letterSpacing = 0.4.sp)
                 }

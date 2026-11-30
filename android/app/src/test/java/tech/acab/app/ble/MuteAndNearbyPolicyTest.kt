@@ -196,6 +196,6 @@ class MuteAndNearbyPolicyTest {
         }
         val index = indexIgnoredDevices(rules)
         assertEquals(256, index.size)
-        assertEquals("rule 255", index["aa:bb:cc:dd:00:ff"]?.label)
+        assertEquals("rule 255", index["aa:bb:cc:dd:00:ff"]?.single()?.label)
     }
 }
