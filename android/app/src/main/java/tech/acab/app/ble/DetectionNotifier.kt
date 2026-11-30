@@ -195,13 +195,14 @@ class DetectionNotifier(private val ctx: Context) {
         if (!hasPostPermission(ctx)) return
 
         val now = System.currentTimeMillis()
-        val prev = lastByMac[d.mac]
+        val key = d.alertKey   // an address, or a serial body cam's id key: see Detection.alertKey
+        val prev = lastByMac[key]
         if (prev != null && now - prev < PER_DEVICE_COOLDOWN_MS) return
         // Burst floor for DIFFERENT devices. Safe to drop: the device is not marked, so its next
         // sighting is offered again.
         if (now - lastAt.get() < GLOBAL_MIN_GAP_MS) return
 
-        lastByMac[d.mac] = now
+        lastByMac[key] = now
         lastAt.set(now)
         pruneCooldowns(now)
 
@@ -227,10 +228,10 @@ class DetectionNotifier(private val ctx: Context) {
                     .build()
             )
         try {
-            // Per-MAC id so a repeat REPLACES rather than stacks, and so [cancelPostedAlert] can
-            // withdraw it. Tagged so it cannot collide with the foreground-service notification's
+            // One id per alert key so a repeat REPLACES rather than stacks, and so
+            // [cancelPostedAlert] can withdraw it. Tagged so it cannot collide with the foreground-service notification's
             // own id space.
-            NotificationManagerCompat.from(ctx).notify(NOTIFICATION_TAG, alertId(d.mac), b.build())
+            NotificationManagerCompat.from(ctx).notify(NOTIFICATION_TAG, alertId(key), b.build())
         } catch (_: SecurityException) {
             // Permission revoked between the check above and the post. The next enable re-requests.
         }
@@ -263,13 +264,14 @@ class DetectionNotifier(private val ctx: Context) {
     /**
      * Withdraw the delivered alert for one device, whatever its type: muting it (single or bulk)
      * and un-watching it call this, so a device the user just silenced stops naming itself in the
-     * shade. A no-op when nothing is posted for [mac]. One binder call, no listing.
+     * shade. A no-op when nothing is posted for [key], the row's [Detection.alertKey]. One binder
+     * call, no listing.
      *
-     * Shared rule with iOS (app review 2026-10-12 S8), whose alerts are per MAC the same way.
-     * iOS twin: DetectionNotifier.removeDetectionNotifications(forMacs:), the same scope.
+     * Shared rule with iOS (app review 2026-10-12 S8), whose alerts are keyed the same way.
+     * iOS twin: DetectionNotifier.removeDetectionNotifications(forKeys:), the same scope.
      */
-    fun cancelPostedAlert(mac: String) {
-        runCatching { NotificationManagerCompat.from(ctx).cancel(NOTIFICATION_TAG, alertId(mac)) }
+    fun cancelPostedAlert(key: String) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(NOTIFICATION_TAG, alertId(key)) }
     }
 
     /** Drop cooldown state so a genuinely new session can alert on the same devices again. */
@@ -279,10 +281,11 @@ class DetectionNotifier(private val ctx: Context) {
     }
 }
 
-/** The alert's one id per device. Lowercased so a post and a withdrawal agree whatever case the
- *  MAC arrived in: the managed lists, which un-watch passes from, store it lowercased. iOS twin:
+/** The alert's one id per alert key ([Detection.alertKey]: an address, or a serial body cam's id
+ *  key). Lowercased so a post and a withdrawal agree whatever case the MAC arrived in: the managed
+ *  lists, which un-watch passes from, store it lowercased. iOS twin:
  *  DetectionNotifier.alertIdentifier(_:), lowercased the same way. */
-private fun alertId(mac: String): Int = mac.lowercase().hashCode()
+private fun alertId(key: String): Int = key.lowercase().hashCode()
 
 /**
  * The category an alert for a row of [type] goes out under, or null for no alert. The row's own

@@ -525,24 +525,62 @@ func detectionIdKey(_ id: String) -> String {
                   h & 0xFF, (h >> 8) & 0xFF, (h >> 16) & 0xFF, h >> 24, id.utf8.first ?? 0)
 }
 
+/// A managed list (mute or watch) as the per-row tests read it. A typed pair rather than one set,
+/// because the two kinds of entry cover different rows and a bare set cannot say which is which.
+/// TWIN: ListEntries in the Android Models.kt.
+struct ListEntries: Equatable, ExpressibleByArrayLiteral {
+    /// The stored `mac` of each rule or star: a MAC, or an id key. A MAC covers every row heard
+    /// from that address, with an id or without; an id key covers the rows that carry that id.
+    var own: Set<String> = []
+    /// The address an id rule or an id star also sends to the board (IgnoredDevice.droneMac,
+    /// WatchedDevice.address). It covers only the rows at that address that carry NO id: the
+    /// device's own frames heard before its id, and the board's `t:8` row for a starred address.
+    /// Never a row with another id, or starring one body cam on a shared address would star every
+    /// cam on it, which is the failure the id rule exists to remove.
+    var addresses: Set<String> = []
+
+    init() {}
+    init(own: Set<String>, addresses: Set<String>) { self.own = own; self.addresses = addresses }
+    /// A literal is a list of plain entries.
+    init(arrayLiteral elements: String...) { own = Set(elements) }
+    var isEmpty: Bool { own.isEmpty && addresses.isEmpty }
+}
+
 /// THE IDENTITY RULE for the mute and watch lists. An entry is a lowercased MAC-shaped string: a
 /// MAC, or the id key of a row that carries an id. A row is on a list when its MAC or its id key
 /// is. A new mute or star stores `listKey`, so a drone stays muted across an address change and one
 /// body cam on a shared address is muted or starred without the others; a MAC entry (every entry
-/// stored before this rule) still covers every row heard from that address.
+/// stored before this rule) still covers every row heard from that address. An id rule's second,
+/// address entry reaches only rows with no id (ListEntries.addresses).
 /// TWINS: acabIgnoreListDrops in firmware dedup_key.h, isListedIn / matchesEntry / listKey on the
 /// Android Detection (Models.kt).
 extension Detection {
     /// The entry a new mute or star of this row stores.
     var listKey: String { idKey ?? loweredMac }
 
-    /// Set form, for the per-row and per-packet tests: one lookup, two for a row with an id.
-    func isListed(in entries: Set<String>) -> Bool {
-        entries.contains(loweredMac) || (idKey.map(entries.contains) ?? false)
+    /// List form, for the per-row and per-packet tests: two set lookups at most, on strings stored
+    /// at decode.
+    func isListed(in entries: ListEntries) -> Bool {
+        if entries.own.contains(loweredMac) { return true }
+        if let idKey { return entries.own.contains(idKey) }
+        return entries.addresses.contains(loweredMac)
     }
 
-    /// Single-entry form of the same rule, for editing the lists.
+    /// Is `address` an id rule's or id star's second entry for this row? Only for a row with no id.
+    func matchesAddressEntry(_ address: String?) -> Bool { idKey == nil && address == loweredMac }
+
+    /// Single-entry form of the same rule, for a rule's or star's own entry.
     func matchesEntry(_ entry: String) -> Bool { entry == loweredMac || entry == idKey }
+
+    /// What this row's phone alerts are posted, withdrawn and rate-limited under (the notification
+    /// identifier and cooldown in DetectionNotifier, the haptic cooldown in BLEManager). A body cam
+    /// sent with its serial uses its id key, because its address may be shared: per address, one
+    /// cam's cooldown swallowed another's alert and muting one withdrew another's. Everything else
+    /// stays on the address. A drone does on purpose: its first frames at an address arrive before
+    /// its ID does, as a row keyed on that address, and under the id key the row that then carries
+    /// the ID would alert a second time for the same aircraft.
+    /// TWIN: Detection.alertKey in the Android Models.kt.
+    var alertKey: String { type == .axonBodyCam ? listKey : loweredMac }
 }
 
 // Hashable by id, so the log can use lazy value-based navigation (NavigationLink(value:) +

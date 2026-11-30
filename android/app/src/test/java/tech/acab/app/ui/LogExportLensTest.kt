@@ -81,7 +81,7 @@ class LogExportLensTest {
         val ordinaryCamera = row("AA:00:00:00:00:02", DeviceType.NETWORK_CAMERA)
         val historicalWatched = row("AA:00:00:00:00:03", DeviceType.WATCHED)
         val feed = listOf(starredTracker, ordinaryCamera, historicalWatched)
-        val watchedMacs = setOf(starredTracker.mac.lowercase())
+        val watchedMacs = tech.acab.app.model.ListEntries(setOf(starredTracker.mac.lowercase()))
 
         assertEquals(
             listOf(starredTracker, historicalWatched),

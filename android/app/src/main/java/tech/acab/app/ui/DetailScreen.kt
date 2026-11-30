@@ -124,8 +124,12 @@ import tech.acab.app.ble.AcabBleManager
 import tech.acab.app.ble.ConnState
 import tech.acab.app.ble.MuteRefusal
 import tech.acab.app.ble.MuteRuleStatus
+import tech.acab.app.ble.MuteEntryCaveats
 import tech.acab.app.ble.MuteScope
+import tech.acab.app.ble.muteEntryCaveats
 import tech.acab.app.ble.muteRuleFor
+import tech.acab.app.ble.watchListHasRoom
+import tech.acab.app.ble.watchSeed
 import tech.acab.app.model.Detection
 import tech.acab.app.model.FaqContent
 import tech.acab.app.model.DeviceType
@@ -231,7 +235,7 @@ fun DetailScreen(
     val firstSeenText = timeBasis.primaryText()
         ?: if (approxFirst) APPROX_TIME else relativeAgo(firstSeen, nowMs)
     val watchedList by ble.watched.collectAsState()
-    val isWatched = watchedList.any { d.matchesEntry(it.mac) }
+    val isWatched = watchedList.any { it.covers(d) }
     val ignoredList by ble.ignored.collectAsState()
     val muteRule = muteRuleFor(d, ignoredList)
     val connectionState by ble.state.collectAsState()
@@ -271,8 +275,9 @@ fun DetailScreen(
     val toggleWatch: () -> Unit = {
         if (isWatched) {
             ble.unwatch(d)
-        } else if (watchedList.size >= WATCH_CAP) {
-            showWatchlistFull = true   // cap first, like the manager: say so rather than no-op
+        } else if (!watchListHasRoom(watchSeed(d), watchedList, WATCH_CAP)) {
+            // cap first, like the manager: say so rather than no-op. By entries: an id star is two.
+            showWatchlistFull = true
         } else if (d.idKey == null && d.isRandomAddr) {
             // confirm first: a rotating address may stop matching. Not for a row starred by its
             // id: that star does not depend on the address, so the warning would be false.
@@ -638,7 +643,7 @@ fun DetailScreen(
                 // Re-check the cap on confirm: the list could have filled while the sheet sat open.
                 onConfirm = {
                     showRandomWarn = false
-                    if (watchedList.size >= WATCH_CAP) showWatchlistFull = true
+                    if (!watchListHasRoom(watchSeed(d), watchedList, WATCH_CAP)) showWatchlistFull = true
                     else ble.watchDevice(d)
                 },
             )
@@ -666,8 +671,9 @@ fun DetailScreen(
                 locationAvailable = freshLocationAvailable,
                 locationPermissionGranted = locationGranted,
                 locationCanRefresh = connectionState == ConnState.READY,
-                // Not for a row muted by its id: that mute holds across an address change.
-                addressRotates = d.idKey == null && d.isRandomAddr,
+                // Both caveats are about the entry this mute will write, not about the row: see
+                // muteEntryCaveats. iOS twin: DetectionDetailView.muteExplanation.
+                caveats = muteEntryCaveats(d, muteRule),
                 error = muteError,
                 onRequestLocation = onRequestLocation,
                 onDismiss = { showMuteOptions = false },
@@ -1950,7 +1956,7 @@ private fun ScopedMuteDialog(
     locationAvailable: Boolean,
     locationPermissionGranted: Boolean,
     locationCanRefresh: Boolean,
-    addressRotates: Boolean,
+    caveats: MuteEntryCaveats,
     error: String?,
     onRequestLocation: () -> Unit,
     onDismiss: () -> Unit,
@@ -1965,7 +1971,14 @@ private fun ScopedMuteDialog(
                     "Existing log history is kept. Permanent mutes silence the app and beacon. Timed and place mutes are enforced by this phone, so the beacon can still sound.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (addressRotates) {
+                // iOS twin: DetectionDetailView.muteExplanation, the same two sentences.
+                if (caveats.boardNeedsUpdate) {
+                    Text(
+                        "A beacon on firmware 2.2.4 or older can't mute a body cam by its serial number, so it keeps sounding for this one until you update it.",
+                        style = MaterialTheme.typography.bodyMedium, color = Acab.warn,
+                    )
+                }
+                if (caveats.addressRotates) {
                     Text(
                         "This device uses a rotating address, so the mute may stop matching after the address changes.",
                         style = MaterialTheme.typography.bodyMedium, color = Acab.warn,
@@ -2064,7 +2077,7 @@ private fun RandomAddrWarnDialog(type: DeviceType, onDismiss: () -> Unit, onConf
     )
 }
 
-/** The firmware watchlist holds 256 MACs. Mirrors AcabBleManager.WATCH_CAP (private there);
+/** The firmware watchlist holds 256 entries. Mirrors AcabBleManager.WATCH_CAP (private there);
  *  checked here so a refused star gets the alert below instead of a silent no-op. */
 private const val WATCH_CAP = 256
 
@@ -2075,7 +2088,7 @@ private fun WatchlistFullDialog(onDismiss: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Watchlist full") },
-        text = { Text("You can watch up to 256 devices at once. Stop watching one before adding another.") },
+        text = { Text("The watchlist holds up to 256 entries, and a drone or a body cam with a serial number takes two. Stop watching one before adding another.") },
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
     )
 }

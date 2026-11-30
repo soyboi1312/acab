@@ -12,6 +12,7 @@ import tech.acab.app.ble.ConnState
 import tech.acab.app.ble.LOG_ACTIVE_SECTION_HEADER
 import tech.acab.app.ble.OtaPhase
 import tech.acab.app.model.Detection
+import tech.acab.app.model.ListEntries
 import tech.acab.app.model.DeviceStatus
 import tech.acab.app.model.DeviceType
 import tech.acab.app.model.displayName
@@ -32,7 +33,7 @@ class StatusBeaconPresentationTest {
         val starredUnknown = row("starred", DeviceType.UNKNOWN, -100)
         val unknown = row("unknown", DeviceType.UNKNOWN, -99)
 
-        val summary = statusNearbySummary(ambient + match + starredUnknown + unknown, setOf("starred"))
+        val summary = statusNearbySummary(ambient + match + starredUnknown + unknown, ListEntries(setOf("starred")))
 
         assertEquals(18, summary.total)
         assertEquals(2, summary.matched)
@@ -66,16 +67,16 @@ class StatusBeaconPresentationTest {
     fun strongestCardPrefersAMatchThenFallsBackToAmbient() {
         val loudAmbient = row("ambient", DeviceType.NEARBY_DEVICE, -20)
         val quietMatch = row("match", DeviceType.BODY_CAM, -90)
-        val matched = statusNearbySummary(listOf(loudAmbient, quietMatch), emptySet())
+        val matched = statusNearbySummary(listOf(loudAmbient, quietMatch), ListEntries())
         assertEquals(quietMatch.id, matched.strongest?.id)
         assertEquals(StatusStrongestKind.MATCHED, matched.strongestKind)
 
-        val ambientOnly = statusNearbySummary(listOf(loudAmbient), emptySet())
+        val ambientOnly = statusNearbySummary(listOf(loudAmbient), ListEntries())
         assertEquals(loudAmbient.id, ambientOnly.strongest?.id)
         assertEquals(StatusStrongestKind.AMBIENT, ambientOnly.strongestKind)
 
         val unknown = row("unknown", DeviceType.UNKNOWN, -80)
-        val unclassifiedFallback = statusNearbySummary(listOf(loudAmbient, unknown), emptySet())
+        val unclassifiedFallback = statusNearbySummary(listOf(loudAmbient, unknown), ListEntries())
         assertEquals(unknown.id, unclassifiedFallback.strongest?.id)
         assertEquals(StatusStrongestKind.UNCLASSIFIED, unclassifiedFallback.strongestKind)
     }
@@ -88,8 +89,8 @@ class StatusBeaconPresentationTest {
             row("b", DeviceType.TRACKER),
         )
         assertEquals(
-            statusNearbySummary(rows, emptySet()).dots.map { it.row.id },
-            statusNearbySummary(rows.reversed(), emptySet()).dots.map { it.row.id },
+            statusNearbySummary(rows, ListEntries()).dots.map { it.row.id },
+            statusNearbySummary(rows.reversed(), ListEntries()).dots.map { it.row.id },
         )
     }
 
@@ -102,7 +103,7 @@ class StatusBeaconPresentationTest {
         val a = row("a", DeviceType.TRACKER)
         val b = row("b", DeviceType.TRACKER)
         val c = row("c", DeviceType.TRACKER)
-        val summary = statusNearbySummary(listOf(b, a, c), emptySet())
+        val summary = statusNearbySummary(listOf(b, a, c), ListEntries())
         assertEquals(listOf(a.id, b.id, c.id), summary.dots.map { it.row.id })
         assertEquals(a.id, summary.strongest?.id)
     }
@@ -190,12 +191,12 @@ class StatusBeaconPresentationTest {
 
         val full = statusNearbySummary(
             listOf(row("unknown", DeviceType.UNKNOWN), row("star", DeviceType.NEARBY_DEVICE)),
-            setOf("star"),
+            ListEntries(setOf("star")),
         )
         assertEquals("1 unclassified · category not recognized by this app", full.unclassifiedLine)
         assertEquals("1 watched · included in matches", full.watchedLine)
 
-        val quiet = statusNearbySummary(listOf(row("t", DeviceType.TRACKER)), emptySet())
+        val quiet = statusNearbySummary(listOf(row("t", DeviceType.TRACKER)), ListEntries())
         assertNull(quiet.unclassifiedLine)
         assertNull(quiet.watchedLine)
 

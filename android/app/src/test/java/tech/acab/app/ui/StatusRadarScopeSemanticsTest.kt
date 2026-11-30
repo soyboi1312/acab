@@ -33,7 +33,7 @@ class StatusRadarScopeSemanticsTest {
             row("starred", DeviceType.UNKNOWN, -100),
             row("unknown", DeviceType.UNKNOWN, -99),
         )
-        val summary = statusNearbySummary(ambient + others, setOf("starred"))
+        val summary = statusNearbySummary(ambient + others, tech.acab.app.model.ListEntries(setOf("starred")))
 
         // The literal 14, not STATUS_RADAR_DOT_CAP, for the reason StatusBeaconPresentationTest
         // .nearbySummarySeparatesAmbientAndKeepsImportantRowsInsideDotCap gives: the cap is
@@ -51,14 +51,14 @@ class StatusRadarScopeSemanticsTest {
      *  drawn"; the empty scope pins that zero stays plural. */
     @Test
     fun radarContentDescriptionIsSingularAtOneDeviceAndOneDot() {
-        val one = statusNearbySummary(listOf(row("one", DeviceType.TRACKER)), emptySet())
+        val one = statusNearbySummary(listOf(row("one", DeviceType.TRACKER)), tech.acab.app.model.ListEntries())
         assertEquals(
             "1 recently heard device nearby. 1 dot drawn, at most 14, " +
                 "with matches and watched devices first. Radar shows signal strength only, not direction.",
             one.radarContentDescription,
         )
 
-        val none = statusNearbySummary(emptyList(), emptySet())
+        val none = statusNearbySummary(emptyList(), tech.acab.app.model.ListEntries())
         assertEquals(
             "0 recently heard devices nearby. 0 dots drawn, at most 14, " +
                 "with matches and watched devices first. Radar shows signal strength only, not direction.",

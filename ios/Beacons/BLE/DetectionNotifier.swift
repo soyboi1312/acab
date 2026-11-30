@@ -204,14 +204,15 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
         else { return }
 
         let now = Date()
-        if let last = lastNotifiedByMac[d.mac], now.timeIntervalSince(last) < Self.perDeviceCooldown {
+        let key = d.alertKey   // an address, or a serial body cam's id key: see Detection.alertKey
+        if let last = lastNotifiedByMac[key], now.timeIntervalSince(last) < Self.perDeviceCooldown {
             return
         }
         // Different-device burst floor. Suppressing here is safe now: the device is not marked, so
         // its next sighting is offered again rather than lost.
         guard now.timeIntervalSince(lastNotifiedAt) >= Self.globalMinGap else { return }
 
-        lastNotifiedByMac[d.mac] = now
+        lastNotifiedByMac[key] = now
         lastNotifiedAt = now
         pruneCooldowns(now)
 
@@ -229,8 +230,8 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
         // project.yml AND the provisioning profile first, then set it here. Until then this
         // matches Android, which no longer uses CATEGORY_ALARM for the same reason.
 
-        // Per-MAC identifier so a repeat replaces rather than stacks.
-        let req = UNNotificationRequest(identifier: Self.alertIdentifier(d.mac),
+        // One identifier per alert key so a repeat replaces rather than stacks.
+        let req = UNNotificationRequest(identifier: Self.alertIdentifier(key),
                                         content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req) { err in
             if let err { print("[ACAB] notification post failed: \(err.localizedDescription)") }
@@ -312,19 +313,20 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// The one identifier every alert for `mac` posts under, whatever its kind. Lowercased, so a
-    /// withdrawal from a managed list (stored lowercased) finds it whatever case the MAC arrived
-    /// in. TWIN: alertId in android DetectionNotifier.kt.
-    static func alertIdentifier(_ mac: String) -> String { identifierPrefix + mac.lowercased() }
+    /// The one identifier every alert for an alert key (Detection.alertKey: an address, or a serial
+    /// body cam's id key) posts under, whatever its kind. Lowercased, so a withdrawal from a managed
+    /// list (stored lowercased) finds it whatever case the MAC arrived in. TWIN: alertId in android
+    /// DetectionNotifier.kt.
+    static func alertIdentifier(_ key: String) -> String { identifierPrefix + key.lowercased() }
 
-    /// Withdraw the delivered alert, and any still pending, for each MAC, whatever its kind: muting
+    /// Withdraw the delivered alert, and any still pending, for each alert key, whatever its kind: muting
     /// a device (single or bulk) and un-watching it call this, so a device the user just silenced
     /// stops naming itself in Notification Center. By identifier, so nothing is enumerated. Not
     /// for sample data (the callers skip it there). TWIN: cancelPostedAlert in android
     /// DetectionNotifier.kt, the same scope.
-    func removeDetectionNotifications(forMacs macs: [String]) {
-        guard !macs.isEmpty else { return }
-        let ids = macs.map { Self.alertIdentifier($0) }
+    func removeDetectionNotifications(forKeys keys: [String]) {
+        guard !keys.isEmpty else { return }
+        let ids = keys.map { Self.alertIdentifier($0) }
         let center = UNUserNotificationCenter.current()
         center.removeDeliveredNotifications(withIdentifiers: ids)
         center.removePendingNotificationRequests(withIdentifiers: ids)

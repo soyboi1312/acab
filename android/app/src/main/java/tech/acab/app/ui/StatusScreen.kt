@@ -84,7 +84,9 @@ import tech.acab.app.ble.ACTIVE_NEARBY_WINDOW_MS
 import tech.acab.app.ble.AcabBleManager
 import tech.acab.app.ble.OtaPhase
 import tech.acab.app.model.BatteryAdvice
+import tech.acab.app.ble.watchEntries
 import tech.acab.app.model.Detection
+import tech.acab.app.model.ListEntries
 import tech.acab.app.model.DeviceStatus
 import tech.acab.app.model.DeviceType
 import tech.acab.app.model.titleName
@@ -290,7 +292,7 @@ internal val STATUS_SEEN_WINDOW_KICKER = "SEEN < ${ACTIVE_NEARBY_WINDOW_MS / 1_0
 
 internal fun statusNearbySummary(
     rows: List<Detection>,
-    watchedMacs: Set<String>,
+    watchedMacs: ListEntries,
 ): StatusNearbySummary {
     fun isWatched(row: Detection): Boolean = row.isWatchedFilterMember(watchedMacs)
 
@@ -685,9 +687,7 @@ fun StatusScreen(
     val status by ble.status.collectAsState()
     val demo by ble.demoMode.collectAsState()
     val watchedList by ble.watched.collectAsState()
-    val watchedMacs = remember(watchedList) {
-        watchedList.mapTo(HashSet(watchedList.size)) { it.mac.lowercase() }
-    }
+    val watchedMacs = remember(watchedList) { watchEntries(watchedList) }
     val combinedUpdate by ble.combinedProgress.collectAsState()
     // Only the reboot window, as one Boolean, mapped before collectAsState: the engine publishes a
     // new OtaProgress at every SENDING progress step, and collecting that whole would recompose

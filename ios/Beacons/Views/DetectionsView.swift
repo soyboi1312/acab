@@ -1321,7 +1321,9 @@ struct DetectionsView: View {
     private func ignoreSelected() {
         let picks = ble.logDetections.filter { selection.contains($0.id) }
         let refused = ble.ignoreDevices(picks)
-        let requested = Set(picks.map { $0.mac.lowercased() }).count
+        // Per list entry, as ignoreDevices dedupes and refuses: cams on one address are separate
+        // devices, and per address three of them read "1 device muted".
+        let requested = Set(picks.map(\.listKey)).count
         let muted = max(0, requested - refused)
         exportProblem = ExportProblem(
             title: refused == 0 ? "Devices muted" : "Some devices weren't muted",
