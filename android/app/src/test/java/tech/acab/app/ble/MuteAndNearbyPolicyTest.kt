@@ -101,9 +101,11 @@ class MuteAndNearbyPolicyTest {
         // A row the board typed WATCHED at capture time; only the current list counts.
         val json = """{"t":8,"s":0,"meth":10,"c":100,"mac":"$mac","rssi":-60,"n":1}"""
         val row = tech.acab.app.model.Detection.fromWireJson(json, org.json.JSONObject(json))
-        assertFalse(activeProjectionIncludes(row, watched = emptySet(), activeIgnored = setOf(mac)))
-        assertTrue(activeProjectionIncludes(row, watched = setOf(mac), activeIgnored = setOf(mac)))
-        assertTrue(activeProjectionIncludes(row, watched = emptySet(), activeIgnored = emptySet()))
+        val listed = tech.acab.app.model.ListEntries(setOf(mac))
+        val none = tech.acab.app.model.ListEntries()
+        assertFalse(activeProjectionIncludes(row, watched = none, activeIgnored = listed))
+        assertTrue(activeProjectionIncludes(row, watched = listed, activeIgnored = listed))
+        assertTrue(activeProjectionIncludes(row, watched = none, activeIgnored = none))
     }
 
     @Test

@@ -321,18 +321,25 @@ data class Detection(
     // MAC, or the id key of a row that carries an id. A row is on a list when its MAC or its id key
     // is. A new mute or star stores [listKey], so a drone stays muted across an address change and
     // one body cam on a shared address is muted or starred without the others; a MAC entry (every
-    // entry stored before this rule) still covers every row heard from that address.
+    // entry stored before this rule) still covers every row heard from that address. An id rule's
+    // second, address entry reaches only rows with no id ([ListEntries.addresses]).
     // TWINS: acabIgnoreListDrops in firmware dedup_key.h, listKey / isListed(in:) / matchesEntry
     // on the iOS Detection (Detection.swift).
 
     /** The entry a new mute or star of this row stores. */
     val listKey: String get() = idKey ?: mac.lowercase()
 
-    /** Set form, for the per-row and per-packet tests. */
-    fun isListedIn(entries: Set<String>): Boolean =
-        mac.lowercase() in entries || (idKey != null && idKey in entries)
+    /** List form, for the per-row and per-packet tests: two set lookups at most. */
+    fun isListedIn(entries: ListEntries): Boolean {
+        val address = mac.lowercase()
+        if (address in entries.own) return true
+        return if (idKey != null) idKey in entries.own else address in entries.addresses
+    }
 
-    /** Single-entry form of the same rule, for editing the lists. */
+    /** Is [address] an id rule's or id star's second entry for this row? Only for a row with no id. */
+    fun matchesAddressEntry(address: String?): Boolean = idKey == null && address == mac.lowercase()
+
+    /** Single-entry form of the same rule, for a rule's or star's own entry. */
     fun matchesEntry(entry: String): Boolean = entry == mac.lowercase() || entry == idKey
 
     /** What this row's phone alerts are posted, withdrawn and rate-limited under (the notification
@@ -1151,4 +1158,20 @@ internal fun detectionIdKey(id: String): String {
         h and 0xFF, (h ushr 8) and 0xFF, (h ushr 16) and 0xFF, h ushr 24,
         (bytes.firstOrNull()?.toInt() ?: 0) and 0xFF,
     )
+}
+
+/** A managed list (mute or watch) as the per-row tests read it. A typed pair rather than one set,
+ *  because the two kinds of entry cover different rows and a bare set cannot say which is which.
+ *  TWIN: ListEntries in the iOS Detection.swift.
+ *
+ *  [own]: the stored `mac` of each rule or star, a MAC or an id key. A MAC covers every row heard
+ *  from that address, with an id or without; an id key covers the rows that carry that id.
+ *  [addresses]: the address an id rule or an id star also sends to the board (IgnoredDevice.droneMac,
+ *  WatchedDevice.address). It covers only the rows at that address that carry NO id: the device's
+ *  own frames heard before its id, and the board's `t:8` row for a starred address. Never a row
+ *  with another id, or starring one body cam on a shared address would star every cam on it, which
+ *  is the failure the id rule exists to remove. */
+data class ListEntries(val own: Set<String> = emptySet(), val addresses: Set<String> = emptySet()) {
+    fun isEmpty(): Boolean = own.isEmpty() && addresses.isEmpty()
+    fun isNotEmpty(): Boolean = !isEmpty()
 }

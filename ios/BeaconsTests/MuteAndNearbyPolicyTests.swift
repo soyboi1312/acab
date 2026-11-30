@@ -202,7 +202,7 @@ final class MuteAndNearbyPolicyTests: XCTestCase {
     func testMutingOneCamOnASharedAddressLeavesTheOthers() throws {
         let cam = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K2")
         let other = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K3")
-        let muted: Set<String> = [cam.listKey]   // what ignoreDevice stores for a new rule
+        let muted: ListEntries = [cam.listKey]   // what ignoreDevice stores for a new rule
         XCTAssertFalse(activeProjectionIncludes(cam, watched: [], activeIgnored: muted))
         XCTAssertTrue(activeProjectionIncludes(other, watched: [], activeIgnored: muted))
         XCTAssertTrue(cam.isListed(in: muted))
@@ -217,7 +217,7 @@ final class MuteAndNearbyPolicyTests: XCTestCase {
         let first = try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: "1581F5FKD229C00A1234")
         let later = try wireRow(type: 4, mac: "4a:9c:00:7e:51:08", id: "1581F5FKD229C00A1234")
         let stranger = try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: "1581F5FKD229C00A9999")
-        let muted: Set<String> = [first.listKey]
+        let muted: ListEntries = [first.listKey]
         XCTAssertTrue(later.isListed(in: muted))
         XCTAssertFalse(activeProjectionIncludes(later, watched: [], activeIgnored: muted))
         XCTAssertFalse(stranger.isListed(in: muted), "another drone on the old address is not muted")
@@ -269,8 +269,7 @@ final class MuteAndNearbyPolicyTests: XCTestCase {
     /// The drone's rule must cover that row too, in the app as on the board: a timed or place mute
     /// is enforced by the phone alone, and with the address only on the board's list the phone
     /// filed that row and alerted for a drone the user had muted.
-    /// FAILS if droneMac stops being an entry the app reads (muteEntrySets, covers), or if a star
-    /// on the address row leaves the address on the rule the board is sent.
+    /// FAILS if droneMac stops being an entry the app reads (muteEntrySets, covers).
     /// TWIN: android MuteIdentityTest.
     func testADronesAddressIsAnEntryOfItsRule() throws {
         let drone = try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: "1581F5FKD229C00A1234")
@@ -280,7 +279,7 @@ final class MuteAndNearbyPolicyTests: XCTestCase {
         timed.expiresAt = Date(timeIntervalSince1970: 5_000)
 
         let during = muteEntrySets([timed], now: Date(timeIntervalSince1970: 1_000), here: nil)
-        XCTAssertEqual(during.active, ["8d:ef:e2:65:31:dd", "60:60:1f:11:22:33"])
+        XCTAssertEqual(during.active, ListEntries(own: ["8d:ef:e2:65:31:dd"], addresses: ["60:60:1f:11:22:33"]))
         XCTAssertEqual(during.alertsHeld, during.active)
         XCTAssertFalse(activeProjectionIncludes(beforeItsId, watched: [], activeIgnored: during.active))
         XCTAssertFalse(activeProjectionIncludes(drone, watched: [], activeIgnored: during.active))
@@ -295,19 +294,79 @@ final class MuteAndNearbyPolicyTests: XCTestCase {
         XCTAssertEqual(edited.mac, "8d:ef:e2:65:31:dd")
         XCTAssertEqual(edited.droneMac, "60:60:1f:11:22:33")
 
-        // Starring the address row: the drone stays muted by id, and the address leaves the rule,
-        // so the board is no longer told to drop a row the app shows starred.
-        let permanent = muteRuleSeed(for: drone, replacing: nil)
-        let afterStar = muteRules([permanent], afterStarring: beforeItsId)
-        XCTAssertEqual(afterStar.map(\.mac), ["8d:ef:e2:65:31:dd"])
-        XCTAssertEqual(boardMuteEntries(afterStar), ["8d:ef:e2:65:31:dd"])
-        XCTAssertTrue(muteRules([permanent], afterStarring: drone).isEmpty, "starring the drone itself un-mutes it")
-        // A cam's rule has no address entry, so another cam's star leaves it alone.
+        // Starring a row removes every rule that covers it, whole (watchDevice): so starring the
+        // address row un-mutes the drone, and the board is no longer told to drop that address.
+        // A cam's rule has no address entry and does not cover another cam, so that cam's star
+        // leaves it alone.
         let cam = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K2")
         let other = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K3")
         let camRule = muteRuleSeed(for: cam, replacing: nil)
-        XCTAssertEqual(muteRules([camRule], afterStarring: other), [camRule])
+        XCTAssertTrue(camRule.covers(cam))
         XCTAssertFalse(camRule.covers(other))
+    }
+
+    /// A star on a row that carries an id keeps its id key and also sends the row's address, so
+    /// with that detector off the board still reports the device, as `t:8` by address. On the
+    /// phone the address reaches only rows there with NO id: the board's `t:8` row and the
+    /// device's frames heard before its id. Never another id, or starring one body cam on a
+    /// shared address would star every cam on it.
+    /// FAILS if the address stops being stored or sent, if the cap or the board count goes back
+    /// to counting stars, or if the address entry covers a row with another id.
+    /// TWIN: android MuteIdentityTest.
+    func testAnIdStarAlsoSendsItsAddressAndCoversOnlyIdlessRowsThere() throws {
+        let cam = try wireRow(type: 3, mac: "C2:10:20:30:40:50", id: "X6039A7K2")
+        let other = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K3")
+        let boardRow = try wireRow(type: 8, mac: "c2:10:20:30:40:50", id: nil)   // detector off: t:8 by address
+        let elsewhere = try wireRow(type: 8, mac: "c2:10:20:30:40:51", id: nil)
+
+        let star = watchSeed(for: cam)
+        XCTAssertEqual(star.mac, "14:0a:ba:5b:58:dd")
+        XCTAssertEqual(star.address, "c2:10:20:30:40:50")
+        XCTAssertEqual(boardWatchEntries([star]), ["14:0a:ba:5b:58:dd", "c2:10:20:30:40:50"])
+        XCTAssertNil(watchSeed(for: boardRow).address, "a row with no id is its address already")
+        XCTAssertEqual(boardWatchEntries([watchSeed(for: boardRow)]), ["c2:10:20:30:40:50"])
+
+        let entries = watchEntries([star])
+        XCTAssertEqual(entries, ListEntries(own: ["14:0a:ba:5b:58:dd"], addresses: ["c2:10:20:30:40:50"]))
+        XCTAssertTrue(cam.isListed(in: entries))
+        XCTAssertFalse(other.isListed(in: entries), "another cam on the shared address is not starred")
+        XCTAssertTrue(boardRow.isListed(in: entries), "the board's t:8 row for that address is")
+        XCTAssertFalse(elsewhere.isListed(in: entries))
+        XCTAssertTrue(star.covers(cam)); XCTAssertTrue(star.covers(boardRow))
+        XCTAssertFalse(star.covers(other)); XCTAssertFalse(star.covers(elsewhere))
+        // The star's name has the same reach: the cam and the board's row, not the other cam.
+        var named = star
+        named.label = "Gate cam"
+        DeviceNames.shared.rebuild(watched: [named], ignored: [])
+        defer { DeviceNames.shared.rebuild(watched: [], ignored: []) }
+        XCTAssertEqual(cam.customName, "Gate cam")
+        XCTAssertEqual(boardRow.customName, "Gate cam")
+        XCTAssertNil(other.customName)
+
+        // Two of the board's 256 entries per id star, and the count shown above the rows is in stars.
+        let filler = (0..<254).map { WatchedDevice(mac: String(format: "02:00:00:00:%02x:%02x", $0 / 256, $0 % 256), label: "") }
+        XCTAssertTrue(watchListHasRoom(for: star, in: filler))
+        XCTAssertFalse(watchListHasRoom(for: star, in: filler + [watchSeed(for: boardRow)]))
+        XCTAssertTrue(watchListHasRoom(for: watchSeed(for: elsewhere), in: filler + [watchSeed(for: boardRow)]))
+        XCTAssertEqual(starsOnBoard(entries: 3, stars: [star, watchSeed(for: elsewhere)]), 2)
+        // The list an existing install stored has no address key, and still loads.
+        let stored = Data(#"[{"mac":"c2:10:20:30:40:50","label":"old star"}]"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode([WatchedDevice].self, from: stored),
+                       [WatchedDevice(mac: "c2:10:20:30:40:50", label: "old star")])
+    }
+
+    /// The same limit on a muted drone's address (IgnoredDevice.droneMac): it covers the drone's
+    /// own frames heard before its id, not another id heard on that address.
+    /// FAILS if droneMac goes back to covering every row at the address on the phone.
+    func testAMutedDronesAddressDoesNotCoverAnotherId() throws {
+        let drone = try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: "1581F5FKD229C00A1234")
+        let anotherId = try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: "1581F5FKD229C00A9999")
+        let beforeItsId = try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: nil)
+        let rule = muteRuleSeed(for: drone, replacing: nil)
+        let active = muteEntrySets([rule], now: Date(timeIntervalSince1970: 1_000), here: nil).active
+        XCTAssertTrue(beforeItsId.isListed(in: active)); XCTAssertTrue(rule.covers(beforeItsId))
+        XCTAssertFalse(anotherId.isListed(in: active)); XCTAssertFalse(rule.covers(anotherId))
+        XCTAssertNil(muteRuleIndex(for: anotherId, in: [rule]))
     }
 
     /// The lists are kept exclusive, but a row starred by its id can still sit under a rule on its

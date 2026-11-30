@@ -141,6 +141,7 @@ import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 import tech.acab.app.ble.ACTIVE_NEARBY_WINDOW_MS
 import tech.acab.app.ble.AcabBleManager
+import tech.acab.app.ble.watchEntries
 import tech.acab.app.model.Detection
 import tech.acab.app.model.DeviceType
 import tech.acab.app.model.validCoord
@@ -891,9 +892,7 @@ fun MapScreen(
         ) { mapEvidenceRev = it }
     }
     val watchedList by ble.watched.collectAsState()
-    val watchedMacs = remember(watchedList) {
-        watchedList.mapTo(HashSet(watchedList.size)) { it.mac.lowercase() }
-    }
+    val watchedMacs = remember(watchedList) { watchEntries(watchedList) }
     // Saveable (under the tab shell's SaveableStateProvider): a tab switch must not clear a lens.
     var filter by rememberSaveable { mutableStateOf<String?>(null) }   // category key (null = all)
     // Where the user last left the camera; re-applied when the MapView is rebuilt after a tab

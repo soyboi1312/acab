@@ -485,7 +485,7 @@ struct DetectionDetailView: View {
         .alert("Watchlist full", isPresented: $ble.watchlistFull) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("You can watch up to 256 devices at once. Stop watching one before adding another.")
+            Text("The watchlist holds up to 256 entries, and a drone or a body cam with a serial number takes two. Stop watching one before adding another.")
         }
     }
 

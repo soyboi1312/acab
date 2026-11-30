@@ -1635,8 +1635,9 @@ struct DeviceView: View {
     private var ledKicker: String { lightsOut ? "LIGHTS OUT" : "HEARTBEAT ON" }
 
     private var managedKicker: String {
+        // In stars, not board entries: an id star is two entries (boardStarCount).
         let boardCount = hasCurrentBoardStatus
-            ? "\(ble.status?.watchCount ?? 0) ON BOARD"
+            ? "\(ble.boardStarCount ?? 0) ON BOARD"
             : "BOARD N/A"
         return "\(ble.watched.count) WATCHED \u{00B7} \(boardCount) \u{00B7} \(ble.ignored.count) MUTED"
     }
@@ -3074,8 +3075,8 @@ struct DeviceView: View {
 
     /// One row of the watched or the muted list. `mutedScope` nil = a starred row; a muted row
     /// passes its `scopeLabel`, which shows as the third line. `mac` is the stored entry the
-    /// buttons act on; `address` is the line drawn under the name when it is not that entry (a
-    /// muted drone's rule shows the address it was muted on rather than its id key).
+    /// buttons act on; `address` is the line drawn under the name when it is not that entry (an
+    /// id star, and a muted drone's rule, show the address the row had rather than its id key).
     private func managedRow(label: String, mac: String, address: String? = nil,
                             mutedScope: String?) -> some View {
         let muted = mutedScope != nil
@@ -3128,13 +3129,14 @@ struct DeviceView: View {
             HStack {
                 Kicker("WATCHING", color: ACABTheme.watchTone)
                 Spacer()
-                // The board echoes how many MACs it's watching at the source.
-                if let n = ble.status?.watchCount, n > 0 {
+                // The board echoes how many entries it's watching at the source, shown as stars:
+                // an id star is two entries and one row (boardStarCount).
+                if let n = ble.boardStarCount, n > 0 {
                     Kicker("\(n) ON BOARD", color: ACABTheme.dim)
                 }
             }
             ForEach(ble.watched) { dev in
-                managedRow(label: dev.label, mac: dev.mac, mutedScope: nil)
+                managedRow(label: dev.label, mac: dev.mac, address: dev.address, mutedScope: nil)
                 if dev.id != ble.watched.last?.id { Divider().overlay(ACABTheme.line) }
             }
         }

@@ -121,7 +121,9 @@ import tech.acab.app.ble.AcabBleManager
 import tech.acab.app.ble.LOG_ACTIVE_SECTION_HEADER
 import tech.acab.app.ble.activeBoundary
 import tech.acab.app.ble.newestFirstEnvelope
+import tech.acab.app.ble.watchEntries
 import tech.acab.app.model.Detection
+import tech.acab.app.model.ListEntries
 import tech.acab.app.model.DeviceNames
 import tech.acab.app.model.DeviceType
 import tech.acab.app.model.TimeBasis
@@ -386,7 +388,7 @@ internal fun filterLogRows(
     category: String?,
     scope: LogScope,
     newIds: Set<String>,
-    watchedMacs: Set<String> = emptySet(),
+    watchedMacs: ListEntries = ListEntries(),
     query: String = "",
     sort: LogSort = LogSort.Newest,
     index: LogSearchIndex = LogSearchIndex(),
@@ -692,9 +694,7 @@ fun LogScreen(
     // Evidence history keeps prior sightings even while an active mute suppresses Status/Map.
     val detections by ble.logDetections.collectAsState()
     val watchedList by ble.watched.collectAsState()
-    val watchedMacs = remember(watchedList) {
-        watchedList.mapTo(HashSet(watchedList.size)) { it.mac.lowercase() }
-    }
+    val watchedMacs = remember(watchedList) { watchEntries(watchedList) }
     val ignoredRules by ble.ignored.collectAsState()
     // A HERE mute can cross its boundary without changing the persisted rule. The active
     // projection is therefore an invalidation input for the row's current MUTED state.
