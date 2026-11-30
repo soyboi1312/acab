@@ -377,6 +377,13 @@ struct Detection: Identifiable, Equatable {
     /// is not a wire key and not encoded.
     let loweredMac: String
 
+    /// What the mute and watch lists store for a row that carries an id (see `id`): the board's
+    /// dedup key for it, as a MAC-shaped string. nil for every row whose identity is its MAC.
+    /// STORED for the same reason as `loweredMac`; derived from `type` and `uasID`, so it is not a
+    /// wire key and not encoded. See `detectionIdKey` for the derivation and `isListed(in:)` for
+    /// the rule that reads it.
+    let idKey: String?
+
     var coordinate: CLLocationCoordinate2D? {
         guard let lat, let lon, !(lat == 0 && lon == 0) else { return nil }
         let c = CLLocationCoordinate2D(latitude: lat, longitude: lon)
@@ -416,7 +423,7 @@ struct Detection: Identifiable, Equatable {
     /// ignored), if any. Beats everything else: if you bothered to type "Jane's tag" you never
     /// want to read "Tracker" again. Resolved through the shared DeviceNames registry so a plain
     /// value-type Detection can carry it without every view threading the BLEManager down.
-    var customName: String? { DeviceNames.shared.label(for: mac) }
+    var customName: String? { DeviceNames.shared.label(for: self) }
 
     /// Best label we have: the user's own name, else advertised name, else UAS serial, else the
     /// manufacturer the device broadcast, else the device class.
@@ -504,6 +511,40 @@ struct Detection: Identifiable, Equatable {
     }
 }
 
+/// The board's dedup key for an id, in the shape the `ignore` and `watch` lists carry: FNV-1a (32
+/// bit) over the id's bytes, low byte first, then the id's first byte, then the tag byte 0xDD. The
+/// board applies its mute to this key, so a wrong byte here is a mute the app shows and the board
+/// never honors: BeaconsTests' MuteAndNearbyPolicyTests pins the two vectors the firmware host
+/// suite test_dedup_key.cpp pins.
+/// TWINS: acabDedupKey in firmware dedup_key.h (the owner of the derivation), detectionIdKey in
+/// the Android Models.kt.
+func detectionIdKey(_ id: String) -> String {
+    var h: UInt32 = 2_166_136_261
+    for byte in id.utf8 { h = (h ^ UInt32(byte)) &* 16_777_619 }
+    return String(format: "%02x:%02x:%02x:%02x:%02x:dd",
+                  h & 0xFF, (h >> 8) & 0xFF, (h >> 16) & 0xFF, h >> 24, id.utf8.first ?? 0)
+}
+
+/// THE IDENTITY RULE for the mute and watch lists. An entry is a lowercased MAC-shaped string: a
+/// MAC, or the id key of a row that carries an id. A row is on a list when its MAC or its id key
+/// is. A new mute or star stores `listKey`, so a drone stays muted across an address change and one
+/// body cam on a shared address is muted or starred without the others; a MAC entry (every entry
+/// stored before this rule) still covers every row heard from that address.
+/// TWINS: acabIgnoreListDrops in firmware dedup_key.h, isListedIn / matchesEntry / listKey on the
+/// Android Detection (Models.kt).
+extension Detection {
+    /// The entry a new mute or star of this row stores.
+    var listKey: String { idKey ?? loweredMac }
+
+    /// Set form, for the per-row and per-packet tests: one lookup, two for a row with an id.
+    func isListed(in entries: Set<String>) -> Bool {
+        entries.contains(loweredMac) || (idKey.map(entries.contains) ?? false)
+    }
+
+    /// Single-entry form of the same rule, for editing the lists.
+    func matchesEntry(_ entry: String) -> Bool { entry == loweredMac || entry == idKey }
+}
+
 // Hashable by id, so the log can use lazy value-based navigation (NavigationLink(value:) +
 // navigationDestination) instead of building a detail-view destination for every row.
 extension Detection: Hashable {
@@ -572,8 +613,13 @@ extension Detection: Codable {
         // Stored identity, computed exactly once (see `id`). Same rule as the old computed property:
         // drones key on UAS-ID (survives MAC rotation), body cams on the serial the board sent in
         // the same field, everything else on (type, MAC).
-        if dt == .drone || dt == .axonBodyCam, let u = uasID, !u.isEmpty { id = "\(dt.rawValue):\(u)" }
-        else                                                             { id = "\(dt.rawValue):\(mac)" }
+        if dt == .drone || dt == .axonBodyCam, let u = uasID, !u.isEmpty {
+            id = "\(dt.rawValue):\(u)"
+            idKey = detectionIdKey(u)   // the same rows, the same condition: see `idKey`
+        } else {
+            id = "\(dt.rawValue):\(mac)"
+            idKey = nil
+        }
         detail     = try? k.decodeIfPresent(String.self, forKey: .det)
         companyId  = try? k.decodeIfPresent(Int.self, forKey: .cid)
         wifiChannel = try? k.decodeIfPresent(Int.self, forKey: .ch)

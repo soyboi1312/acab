@@ -168,6 +168,8 @@ static uint32_t gPendingAdmissionEpoch = 0;
 static uint32_t gLogClaimCounter = 0;
 
 // Whitelist (app-pushed): MACs we drop silently - no report, beep, or mesh.
+// An entry is 6 bytes: a MAC, or the dedup key of a row that carries an id (see
+// acabIgnoreListDrops in dedup_key.h, the one reader of that second meaning).
 #define ACAB_IGNORE_MAX 256
 static uint8_t      gIgnore[ACAB_IGNORE_MAX][6];
 static volatile int gIgnoreCount = 0;
@@ -592,14 +594,16 @@ static void handleDetection(AcabDetection& d) {
     // device alerts even if its MAC is also on the ignore list. A watched MAC that ALSO
     // matches a built-in signature keeps its specific type and so still honors the ignore
     // drop; the apps prevent that overlap by enforcing star/ignore exclusivity.
-    if (d.type != ACAB_WATCHED && isIgnored(d.mac)) return;   // whitelisted by the app - drop silently
+    // The drop tests the dedup key as well as the MAC (acabIgnoreListDrops in dedup_key.h): a row
+    // that carries an id is muted by that id, whatever address it is heard under.
+    uint8_t keyScratch[6];
+    const uint8_t* key = dedupKey(d, keyScratch);
+    if (d.type != ACAB_WATCHED && acabIgnoreListDrops(d.mac, key, isIgnored)) return;   // muted by the app - drop silently
     acabApplyDurability(&d);        // cap an OUI-only hit on a randomized MAC (durability policy)
 
     uint32_t now = millis();
     bool isNew;
 
-    uint8_t keyScratch[6];
-    const uint8_t* key = dedupKey(d, keyScratch);
     // hash the key OFF the lock (no shared state) so the critical section stays short
     uint32_t bucket = dedupHash(d.type, key) & (ACAB_DEDUP_BUCKETS - 1);
     // det_log's signature-row flood gate, read OFF the lock too: it is two volatile loads and some

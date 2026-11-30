@@ -123,7 +123,9 @@ bool acabScannerReArmCapture(volatile bool* ownerCaptureBlocked);
 bool acabScannerBlockCaptureForOwnerSession();
 bool acabScannerAdmitCaptureForOwnerSession();
 
-// Whitelist: silently drop detections from these MACs (no report/beep/mesh).
+// Whitelist: silently drop detections from these MACs (no report/beep/mesh). An entry may
+// instead be the dedup key of a row that carries an id (acabIgnoreListDrops in dedup_key.h), which
+// drops that drone or body cam under any address.
 // App-pushed over config; held in RAM + persisted to NVS across boots (the app also
 // re-sends on reconnect).
 void acabScannerSetIgnoreList(const uint8_t macs[][6], int count);

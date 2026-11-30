@@ -1563,7 +1563,7 @@ private fun LogListRow(
     checked: Boolean,
     onRowClick: (Detection) -> Unit,
 ) {
-    val muted = remember(d.mac, muteRevision) { ble.isMutedForProjection(d.mac) }
+    val muted = remember(d.id, d.mac, muteRevision) { ble.isMutedForProjection(d) }
     val overline = remember(d.offline, muted, timeBasis) { logRowOverline(d.offline, muted, timeBasis) }
     PanelSegment(isFirst, isLast, highlighted) {
         DetectionRow(d, overline, selectMode, wide, checked, muted, isLast, onClick = { onRowClick(d) })

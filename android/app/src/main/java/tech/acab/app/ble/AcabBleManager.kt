@@ -1596,8 +1596,8 @@ enum class MuteRefusal { LIST_FULL, LOCATION_NEEDED, UNSTORABLE_ADDRESS, SAVE_FA
 
 /** [AcabBleManager.muteRefusal]'s rule over plain inputs, in ignoreDevice's guard order: an address
  *  the board cannot store, then a place mute whose fix [here] cannot anchor a 50 m rule, then a
- *  full list ([listFull]: a new row with IGNORE_CAP rules already stored), and otherwise a save
- *  that did not land. */
+ *  full list ([listFull]: the rule would take the list past IGNORE_CAP entries, which is
+ *  [muteListHasRoom] refusing it), and otherwise a save that did not land. */
 internal fun muteRefusalFor(
     mac: String, scope: MuteScope, here: MutePosition?, listFull: Boolean,
 ): MuteRefusal = when {
@@ -1718,7 +1718,9 @@ internal fun activeBoundary(
     return lo
 }
 
-/** A device the user has chosen to silence. Optional fields keep old permanent rows compatible. */
+/** A device the user has chosen to silence. Optional fields keep old permanent rows compatible.
+ *  [mac] is the list entry: a lowercased MAC, or (for a row that carries an id) the id key the
+ *  board mutes it by, which has the same shape. [Detection.isListedIn] is the rule that reads it. */
 data class IgnoredDevice(
     val mac: String,
     val label: String,
@@ -1726,6 +1728,11 @@ data class IgnoredDevice(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val radiusMeters: Double = DEFAULT_HERE_RADIUS_METERS,
+    /** Only on a drone's id rule: the address the drone had when it was muted. It is pushed to the
+     *  board beside the id key ([boardMuteEntries]), because firmware up to 2.2.4 knows only
+     *  addresses and would otherwise stop silencing a muted drone. A body cam's rule never has
+     *  one: its address may be shared with other cams. Optional, so lists stored without it load. */
+    val droneMac: String? = null,
 ) {
     val isPlaceRule: Boolean get() = latitude != null || longitude != null
 
@@ -1747,13 +1754,13 @@ data class IgnoredDevice(
     }
 }
 
-/** Immutable exact-MAC index used by the BLE ingest path. Building it only when the managed list
- * changes keeps each incoming record O(1), while the selected rule still evaluates its time/place
- * scope at the moment of the lookup. */
+/** Immutable index of the mute list by entry (a MAC or an id key), used by the BLE ingest path.
+ * Building it only when the managed list changes keeps each incoming record O(1), while the
+ * selected rule still evaluates its time/place scope at the moment of the lookup. */
 internal fun indexIgnoredDevices(items: List<IgnoredDevice>): Map<String, IgnoredDevice> =
     items.associateBy { it.mac.lowercase() }
 
-/** One immutable generation for every hot-path exact-MAC decision. Publishing one volatile
+/** One immutable generation for every hot-path managed-list decision. Publishing one volatile
  * reference prevents BLE ingest from observing a new ignore index with an old watch index (or
  * vice versa) while a paired durable edit is being installed. */
 internal data class ManagedListIndexes(
@@ -1771,21 +1778,31 @@ internal fun buildManagedListIndexes(
 
 internal fun managedIndexSaysMuted(
     indexes: ManagedListIndexes,
-    mac: String,
+    d: Detection,
     ignoredRuleIsActive: (IgnoredDevice) -> Boolean,
 ): Boolean {
-    val key = mac.lowercase()
-    if (key in indexes.watchedMacs) return false
-    return indexes.ignoredByMac[key]?.let(ignoredRuleIsActive) == true
+    if (d.isListedIn(indexes.watchedMacs)) return false
+    // Either rule that covers the row mutes it: the one on its address, the one on its id.
+    val rules = indexes.ignoredByMac
+    return rules[d.mac.lowercase()]?.let(ignoredRuleIsActive) == true ||
+        d.idKey?.let { rules[it] }?.let(ignoredRuleIsActive) == true
 }
 
+/** Which rule mutes a row: the one on its own entry ([Detection.listKey]), else a MAC rule covering
+ * the address of a row that has an id. The dossier shows it and ignoreDevice edits it in place.
+ * TWIN: muteRuleIndex in BLEManager.swift. */
+internal fun muteRuleFor(d: Detection, rules: List<IgnoredDevice>): IgnoredDevice? =
+    rules.firstOrNull { it.mac == d.listKey } ?: rules.firstOrNull { d.matchesEntry(it.mac) }
+
 /** A wire row typed WATCHED records how the board classified it when captured; only membership in
- * the phone's current watchlist may outrank a current mute. */
+ * the phone's current watchlist may outrank a current mute. Both tests are [Detection.isListedIn],
+ * so a row with an id is judged by that id as well as by its address.
+ * TWIN: activeProjectionIncludes in BLEManager.swift. */
 internal fun activeProjectionIncludes(
-    mac: String,
-    isCurrentlyWatched: Boolean,
-    activeIgnoredMacs: Set<String>,
-): Boolean = isCurrentlyWatched || mac.lowercase() !in activeIgnoredMacs
+    d: Detection,
+    watched: Set<String>,
+    activeIgnored: Set<String>,
+): Boolean = d.isListedIn(watched) || !d.isListedIn(activeIgnored)
 
 /** The board protocol reports only a count for rules created by another phone. Disclose the
  * unrepresented remainder without inventing MAC addresses or editable rows. */
@@ -2122,6 +2139,51 @@ internal fun locationFixSupportsObserver(ageNanos: Long, accuracyMeters: Double?
 internal fun isBoardBackedMute(item: IgnoredDevice): Boolean =
     item.expiresAt == null && item.latitude == null && item.longitude == null
 
+/** The `ignore` list the board is sent: each board-backed rule's entry, and after a drone's id key
+ *  the address that drone was muted on ([IgnoredDevice.droneMac]). Every count the app compares
+ *  with the board's `ign` is this list's size. TWIN: boardMuteEntries in BLEManager.swift. */
+internal fun boardMuteEntries(rules: List<IgnoredDevice>): List<String> {
+    val out = ArrayList<String>(rules.size)
+    for (rule in rules) {
+        if (!isBoardBackedMute(rule)) continue
+        out.add(rule.mac)
+        rule.droneMac?.let(out::add)
+    }
+    return out
+}
+
+/** Entries a rule takes of the board's list: its own, plus a muted drone's address. */
+internal fun muteSlots(rule: IgnoredDevice): Int = if (rule.droneMac == null) 1 else 2
+
+/** Does [rule] fit when it replaces [prior] (null: a new rule)? The board keeps [cap] entries and
+ *  drops the rest, so a rule past that would look muted here while the board kept alerting. Every
+ *  rule is counted, scoped ones too, since a scoped rule can become a permanent one in place. A
+ *  replacement that takes no more entries than what it replaces always fits, as before.
+ *  TWIN: muteListHasRoom in BLEManager.swift. */
+internal fun muteListHasRoom(
+    rule: IgnoredDevice, prior: IgnoredDevice?, rules: Collection<IgnoredDevice>, cap: Int,
+): Boolean {
+    val added = muteSlots(rule) - (prior?.let(::muteSlots) ?: 0)
+    return added <= 0 || rules.sumOf(::muteSlots) + added <= cap
+}
+
+/** The rule a mute of [d] writes, before its scope is set. A rule that already covers the row
+ *  ([prior], [muteRuleFor]'s choice) keeps its entry and its name; a new rule takes the row's
+ *  [Detection.listKey]. A drone's id rule also carries the drone's current address (see
+ *  [IgnoredDevice.droneMac]); nothing else does, and a drone covered by a MAC rule is already muted
+ *  by that address. TWIN: muteRuleSeed in BLEManager.swift. */
+internal fun muteRuleSeed(d: Detection, prior: IgnoredDevice?): IgnoredDevice {
+    val entry = prior?.mac ?: d.listKey
+    val droneMac = if (d.type == DeviceType.DRONE && entry == d.idKey) {
+        d.mac.lowercase().takeIf(::isBoardPushableMac) ?: prior?.droneMac
+    } else null
+    return IgnoredDevice(
+        mac = entry,
+        label = prior?.label?.takeIf { it.isNotBlank() } ?: d.displayName,
+        droneMac = droneMac,
+    )
+}
+
 private val BOARD_MAC_SHAPE = Regex("^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
 
 /** The one MAC shape a managed-list entry may take: six lowercase hex octets, colon separated.
@@ -2181,7 +2243,10 @@ internal fun boardIgnoreSyncAction(
 }
 
 /** A device the user has starred to watch: the board alerts on this exact MAC every time it's
- *  seen, even with no built-in signature match. The inverse of an IgnoredDevice. */
+ *  seen, even with no built-in signature match. The inverse of an IgnoredDevice.
+ *  [mac] is the list entry, as on IgnoredDevice: a MAC, or the id key of a row that carries an id.
+ *  The board stores an id key and matches nothing on it, since such a row always arrives with its
+ *  own type, so that star lives in the app: the row is starred and outranks a mute. */
 data class WatchedDevice(val mac: String, val label: String)
 
 /** The detection CSV's columns, in order. Byte-identical to iOS's header, which is why it moves in
@@ -3926,7 +3991,7 @@ class AcabBleManager(private val context: Context) {
         val watched = indexes.watchedMacs
         val rows = synchronized(storeLock) {
             store.values.asSequence()
-                .filter { d -> activeProjectionIncludes(d.mac, d.mac.lowercase() in watched, muted) }
+                .filter { d -> activeProjectionIncludes(d, watched, muted) }
                 .map { d ->
                 WidgetRow(firstSeenAt[d.id], lastSeenAt[d.id], d.type.category, d.type.widgetCategoryKey)
                 }.toList()
@@ -5518,7 +5583,7 @@ class AcabBleManager(private val context: Context) {
                 if (d.hist) { fileHistory(d); return }
                 // Only the CURRENT watchlist beats a current mute. WATCHED on the wire is capture-
                 // time history; after an unstar + mute it must not remain a permanent bypass.
-                if (isMutedForProjection(d.mac)) return
+                if (isMutedForProjection(d)) return
                 fileLive(d)
             }
             AcabProfile.STATUS -> {
@@ -5868,7 +5933,7 @@ class AcabBleManager(private val context: Context) {
         // buzz suppressed by DND must not start the cooldown that suppressed it.
         // A device with a saved place rule stays quiet on this phone while that rule is active OR
         // waiting on a qualifying fix (placeRuleSuppressesAlerts); its row still files and shows.
-        if (_alertMode.value == AlertMode.VIBRATE && !focusSuppressed() && !placeRuleMutesAlerts(d.mac) &&
+        if (_alertMode.value == AlertMode.VIBRATE && !focusSuppressed() && !placeRuleMutesAlerts(d) &&
             hapticDue(d.mac)) alertHaptic(d.type)   // buzz past the per-device cooldown, unless DND/Focus is on
         // Phone notification, per category, opt-in. INDEPENDENT of alertMode: that governs the
         // board buzzer, and a silent board is not a silent phone. Ignored devices are dropped
@@ -5882,18 +5947,20 @@ class AcabBleManager(private val context: Context) {
         // NOT gated on `firstTime`, deliberately: that is `store[d.id] == null` and the store is
         // PERSISTED across launches, so a device seen in any earlier session was never first again
         // and could never notify. The notifier owns the dedup via its per-device cooldown.
-        if (!d.hist && DetectionNotifier.anyEnabled(context) && !placeRuleMutesAlerts(d.mac)) {
+        if (!d.hist && DetectionNotifier.anyEnabled(context) && !placeRuleMutesAlerts(d)) {
             notifier.notifyIfNeeded(d, _redactLockScreen.value)
         }
     }
 
-    /** True when [mac] has a saved place rule that keeps its alerts quiet right now
-     *  ([placeRuleSuppressesAlerts]). Called after the cheap alert gates in fileLive, so the rule
-     *  evaluation (one map lookup, then a fix read cached for FIX_CACHE_NANOS) runs only for a
-     *  sighting that would otherwise alert. */
-    private fun placeRuleMutesAlerts(mac: String): Boolean {
-        val item = managedListIndexes.ignoredByMac[mac.lowercase()] ?: return false
-        return item.isPlaceRule && placeRuleSuppressesAlerts(muteRuleStatus(item))
+    /** True when [d] has a saved place rule, on its address or on its id, that keeps its alerts
+     *  quiet right now ([placeRuleSuppressesAlerts]). Called after the cheap alert gates in
+     *  fileLive, so the rule evaluation (a map lookup, two for a row with an id, then a fix read
+     *  cached for FIX_CACHE_NANOS) runs only for a sighting that would otherwise alert. */
+    private fun placeRuleMutesAlerts(d: Detection): Boolean {
+        val rules = managedListIndexes.ignoredByMac
+        fun holds(item: IgnoredDevice?): Boolean =
+            item != null && item.isPlaceRule && placeRuleSuppressesAlerts(muteRuleStatus(item))
+        return holds(rules[d.mac.lowercase()]) || holds(d.idKey?.let { rules[it] })
     }
 
     /** A replayed history record. Use the board's recorded timestamp when it has one;
@@ -6221,7 +6288,7 @@ class AcabBleManager(private val context: Context) {
                 nowMs = System.currentTimeMillis(),
                 id = { it.id },
                 isAmbient = { it.type == DeviceType.NEARBY_DEVICE },
-                isWatched = { watched.isNotEmpty() && it.mac.lowercase() in watched },
+                isWatched = { watched.isNotEmpty() && it.isListedIn(watched) },
                 firstSeenMs = { firstSeenAt[it.id] },
             )
             for (k in victims) evictKey(k)
@@ -6272,7 +6339,7 @@ class AcabBleManager(private val context: Context) {
         var rings: ArrayList<MapDynamicRing>? = null
         for (d in all) {
             if (active.size >= FEED_CAP) break
-            if (!activeProjectionIncludes(d.mac, d.mac.lowercase() in watched, muted)) continue
+            if (!activeProjectionIncludes(d, watched, muted)) continue
             active.add(d)
             if (d.id in lastMembership) known++
             if (d.type == DeviceType.DRONE && !validCoord(d.lat, d.lon)) {
@@ -6335,9 +6402,7 @@ class AcabBleManager(private val context: Context) {
             val rows = ArrayList<Detection>()
             val newest = HashMap<String, NewestLive>(8)
             for (d in store.values) {
-                if (d.hist || !activeProjectionIncludes(
-                        d.mac, d.mac.lowercase() in watched, muted,
-                    )) continue
+                if (d.hist || !activeProjectionIncludes(d, watched, muted)) continue
                 val seenAt = lastSeenAt[d.id]
                 if (!lastSeenIsNearby(seenAt, now)) continue
                 rows.add(d)
@@ -8046,18 +8111,13 @@ class AcabBleManager(private val context: Context) {
 
     /** The board has no clock or geofence evaluator, so it receives permanent rules only. */
     private fun boardIgnoredMacs(items: List<IgnoredDevice> = _ignored.value): List<String> =
-        items.filter(::isBoardBackedMute).map { it.mac }
-
-    fun isIgnored(mac: String): Boolean {
-        val item = managedListIndexes.ignoredByMac[mac.lowercase()] ?: return false
-        return muteActive(item)
-    }
+        boardMuteEntries(items)
 
     /** Current policy for ingest and per-row UI checks. A historical WATCHED wire type is not an
-     * input: only the current exact-MAC watchlist may outrank the current mute rule. */
-    fun isMutedForProjection(mac: String): Boolean {
+     * input: only the current watchlist may outrank the current mute rule. */
+    fun isMutedForProjection(d: Detection): Boolean {
         val indexes = managedListIndexes
-        return managedIndexSaysMuted(indexes, mac, ::muteActive)
+        return managedIndexSaysMuted(indexes, d, ::muteActive)
     }
 
     /** Publish both visible lists and their hot-path indexes as one logical generation. The single
@@ -8090,21 +8150,26 @@ class AcabBleManager(private val context: Context) {
      *  in this same order, so the mute sheet can say the sentence that helps. */
     fun ignoreDevice(d: Detection, scope: MuteScope = MuteScope.PERMANENT): Boolean =
         managedListEdits.serialized { _ ->
-        val mac = d.mac.lowercase()
         // Same guard the batch path applies, on the shape the board can actually store. A blank or
         // malformed MAC would become a rule the app shows as muted while parseMac6 drops it, so the
         // board keeps alerting on the device and its count can never match ours again.
-        if (!isBoardPushableMac(mac)) return@serialized false
+        if (!isBoardPushableMac(d.listKey)) return@serialized false
         val now = System.currentTimeMillis()
         val here = if (scope == MuteScope.HERE) freshSelfFix()?.asMutePosition() else null
         if (scope == MuteScope.HERE &&
             !positionSupportsHere(here, DEFAULT_HERE_RADIUS_METERS)) return@serialized false
-        val previous = _ignored.value.firstOrNull { it.mac == mac }
-        // Replacing a scoped rule is allowed at capacity; only a genuinely new row consumes one.
-        if (previous == null && _ignored.value.size >= IGNORE_CAP) return@serialized false
-        val replacement = IgnoredDevice(
-            mac = mac,
-            label = previous?.label?.takeIf { it.isNotBlank() } ?: d.displayName,
+        val previous = muteRuleFor(d, _ignored.value)
+        // A new rule is stored under the row's listKey: its id key when the row carries an id (a
+        // drone, a body cam sent with its serial), else its MAC. A rule that already covers the row
+        // is edited in place and keeps its entry: a MAC rule is never removed or turned into an id
+        // rule here, because it may be what mutes another row at that address. A drone's id rule
+        // also stores the drone's address, which the board is sent too (muteRuleSeed).
+        val seed = muteRuleSeed(d, previous)
+        // Replacing a scoped rule is allowed at capacity; only a rule that takes more entries
+        // than it replaces consumes any, and a muted drone takes two.
+        if (!muteListHasRoom(seed, previous, _ignored.value, IGNORE_CAP)) return@serialized false
+        val entry = seed.mac
+        val replacement = seed.copy(
             expiresAt = when (scope) {
                 MuteScope.ONE_HOUR -> now + 3_600_000L
                 MuteScope.ONE_DAY -> now + 86_400_000L
@@ -8113,18 +8178,18 @@ class AcabBleManager(private val context: Context) {
             latitude = if (scope == MuteScope.HERE) here?.coord?.first else null,
             longitude = if (scope == MuteScope.HERE) here?.coord?.second else null,
         )
-        val wasWatched = isWatched(mac)
+        val wasWatched = isWatched(d)
         // Past every refusal guard, before the unchanged-rule return, as iOS's ignoreDevice does:
         // a device already muted this way must not keep naming itself in the shade either. A
         // failed commit below then leaves the alert withdrawn, the quieter side.
-        notifier.cancelPostedAlert(mac)
+        notifier.cancelPostedAlert(d.mac.lowercase())
         if (previous == replacement && !wasWatched) return@serialized true
         val proposedIgnored = if (previous == null) {
             _ignored.value + replacement
         } else {
-            _ignored.value.map { if (it.mac == mac) replacement else it }
+            _ignored.value.map { if (it.mac == entry) replacement else it }
         }
-        val proposedWatched = _watched.value.filterNot { it.mac == mac }
+        val proposedWatched = _watched.value.filterNot { d.matchesEntry(it.mac) }
         if (!commitManagedLists(proposedIgnored, proposedWatched)) return@serialized false
         // Keep the row in the sealed evidence store. feedSnapshot() suppresses active rules and
         // reveals the same record again when a timed/HERE rule expires or leaves its boundary.
@@ -8136,9 +8201,10 @@ class AcabBleManager(private val context: Context) {
      *  fix ignoreDevice reads). Shared rule with iOS (muteRefusal(for:scope:) in BLEManager.swift,
      *  app review 2026-10-12 B.8). */
     fun muteRefusal(d: Detection, scope: MuteScope): MuteRefusal = muteRefusalFor(
-        d.mac, scope, if (scope == MuteScope.HERE) freshSelfFix()?.asMutePosition() else null,
+        d.listKey, scope, if (scope == MuteScope.HERE) freshSelfFix()?.asMutePosition() else null,
         listFull = _ignored.value.let { list ->
-            list.size >= IGNORE_CAP && list.none { it.mac == d.mac.lowercase() }
+            val prior = muteRuleFor(d, list)
+            !muteListHasRoom(muteRuleSeed(d, prior), prior, list, IGNORE_CAP)
         })
 
     /** Silence a batch of devices at once (Log select-mode): one merged ignore-list push to the
@@ -8157,36 +8223,41 @@ class AcabBleManager(private val context: Context) {
         val existing = _ignored.value.associateBy { it.mac }.toMutableMap()
         var refused = 0
         var changed = false
-        val selected = HashSet<String>()
+        val selected = ArrayList<Detection>()
         val attempted = HashSet<String>()
         for (d in detections) {
-            val mac = d.mac.lowercase()
+            val mac = d.listKey   // the id key for a row that carries an id, as in ignoreDevice
             // Dedupe FIRST so one device listed twice cannot be refused twice, then count a shape
             // refusal. Dropping it silently made LogScreen's `requested - refused` tally report a
             // device as muted that is muted NOWHERE. iOS twin: the same two lines in
             // BLEManager.ignoreDevices.
             if (!attempted.add(mac)) continue
             if (!isBoardPushableMac(mac)) { refused++; continue }
-            val prior = existing[mac]
+            // The rule that already covers the row, edited in place: ignoreDevice's choice
+            // (muteRuleFor), its own entry first and then a MAC rule on its address.
+            val prior = existing[mac] ?: existing[d.mac.lowercase()]
             if (prior != null) {
-                selected.add(mac)
+                selected.add(d)
                 if (!isBoardBackedMute(prior)) {
-                    existing[mac] = prior.copy(expiresAt = null, latitude = null, longitude = null)
+                    existing[prior.mac] = prior.copy(expiresAt = null, latitude = null, longitude = null)
                     changed = true
                 }
                 continue
             }
-            if (existing.size >= IGNORE_CAP) { refused++; continue }
-            selected.add(mac)
-            existing[mac] = IgnoredDevice(mac, d.displayName)
+            val rule = muteRuleSeed(d, null)
+            if (!muteListHasRoom(rule, null, existing.values, IGNORE_CAP)) { refused++; continue }
+            selected.add(d)
+            existing[mac] = rule
             changed = true
         }
-        // exclusivity: pull any newly-ignored MACs off the watchlist so the two never overlap
-        val unstarred = _watched.value.any { it.mac in selected }
+        // exclusivity: pull any newly-ignored rows off the watchlist, by address or by id, so the
+        // two never overlap
+        val starOf = { w: WatchedDevice -> selected.any { it.matchesEntry(w.mac) } }
+        val unstarred = _watched.value.any(starOf)
         if (changed || unstarred) {
             val proposedIgnored = if (changed) existing.values.toList() else _ignored.value
             val proposedWatched = if (unstarred) {
-                _watched.value.filterNot { it.mac in selected }
+                _watched.value.filterNot(starOf)
             } else _watched.value
             if (!commitManagedLists(proposedIgnored, proposedWatched)) {
                 // Nothing became visible or reached the board. Report every attempted MAC as not
@@ -8196,14 +8267,20 @@ class AcabBleManager(private val context: Context) {
             publishNow()
         }
         // Every selected device is muted now, so none may keep naming itself in the shade.
-        selected.forEach(notifier::cancelPostedAlert)
+        selected.forEach { notifier.cancelPostedAlert(it.mac.lowercase()) }
         refused
     }
 
-    /** Un-silence a device. */
-    fun unignore(mac: String) {
+    /** Remove one entry from the mute list (the managed list's Unmute, by the entry it shows). */
+    fun unignore(mac: String) = removeIgnored { it == mac.lowercase() }
+
+    /** Un-silence a row (the dossier's Unmute): every rule that covers it, by address or by id, or
+     *  the tap would leave it muted by the other. */
+    fun unignore(d: Detection) = removeIgnored(d::matchesEntry)
+
+    private fun removeIgnored(matches: (String) -> Boolean) {
         managedListEdits.serialized { _ ->
-            val kept = _ignored.value.filterNot { it.mac == mac.lowercase() }
+            val kept = _ignored.value.filterNot { matches(it.mac) }
             if (kept.size == _ignored.value.size) return@serialized
             if (!commitManagedLists(kept, _watched.value)) return@serialized
             publishNow()
@@ -8222,19 +8299,23 @@ class AcabBleManager(private val context: Context) {
 
     // ---- watchlist (starred devices) ----
 
-    fun isWatched(mac: String): Boolean = mac.lowercase() in managedListIndexes.watchedMacs
+    /** Is this row starred, by its address or by its id ([Detection.isListedIn])? */
+    fun isWatched(d: Detection): Boolean = d.isListedIn(managedListIndexes.watchedMacs)
 
     /** Star a device: the board alerts on this exact MAC every time it's seen, even without a
      *  signature match. Watch and ignore are mutually exclusive, so starring an ignored device
-     *  un-ignores it first (the scanning path can filter ignored MACs before classification). */
+     *  un-ignores it first (the scanning path can filter ignored rows before classification).
+     *  A row that carries an id is starred under its id key ([Detection.listKey]), so one body cam
+     *  on a shared address is starred without the others. See [WatchedDevice] for what the board
+     *  does with that entry. */
     fun watchDevice(d: Detection) {
         managedListEdits.serialized { _ ->
-            val mac = d.mac.lowercase()
+            val mac = d.listKey
             // Same shape guard as the ignore paths: a star the board's parser drops leaves the app
             // claiming a watch the board never took, and "wat" diverged for the session.
-            if (!isBoardPushableMac(mac) || isWatched(mac)) return@serialized
+            if (!isBoardPushableMac(mac) || isWatched(d)) return@serialized
             if (_watched.value.size >= WATCH_CAP) return@serialized
-            val proposedIgnored = _ignored.value.filterNot { it.mac == mac }
+            val proposedIgnored = _ignored.value.filterNot { d.matchesEntry(it.mac) }
             val proposedWatched = _watched.value + WatchedDevice(mac, d.displayName)
             if (!commitManagedLists(proposedIgnored, proposedWatched)) return@serialized
             publishNow()
@@ -8247,10 +8328,26 @@ class AcabBleManager(private val context: Context) {
      *  DetectionNotifier.removeDetectionNotifications(forMacs:). */
     fun unwatch(mac: String) {
         managedListEdits.serialized { _ ->
-            val kept = _watched.value.filterNot { it.mac == mac.lowercase() }
+            val entry = mac.lowercase()
+            val kept = _watched.value.filterNot { it.mac == entry }
             if (kept.size == _watched.value.size) return@serialized
             if (!commitManagedLists(_ignored.value, kept)) return@serialized
             notifier.cancelPostedAlert(mac)
+            // An id entry is not an address: the alert to withdraw is under the MAC its row last had.
+            synchronized(storeLock) { store.values.filter { it.idKey == entry }.map { it.mac } }
+                .forEach(notifier::cancelPostedAlert)
+        }
+    }
+
+    /** Un-star a row (the dossier's Stop Watching): every entry that covers it, by address or by
+     *  id, or the tap would leave it starred by the other. iOS twin: BLEManager.unwatch(_:) for a
+     *  Detection. */
+    fun unwatch(d: Detection) {
+        managedListEdits.serialized { _ ->
+            val kept = _watched.value.filterNot { d.matchesEntry(it.mac) }
+            if (kept.size == _watched.value.size) return@serialized
+            if (!commitManagedLists(_ignored.value, kept)) return@serialized
+            notifier.cancelPostedAlert(d.mac)
         }
     }
 
@@ -8300,6 +8397,7 @@ class AcabBleManager(private val context: Context) {
                         latitude = o.optDouble("latitude").takeIf { o.has("latitude") },
                         longitude = o.optDouble("longitude").takeIf { o.has("longitude") },
                         radiusMeters = o.optDouble("radiusMeters", 50.0),
+                        droneMac = o.optString("droneMac").takeIf { it.isNotEmpty() },
                     )
                 }
             }.getOrNull()
@@ -8536,6 +8634,7 @@ class AcabBleManager(private val context: Context) {
             item.expiresAt?.let { o.put("expiresAt", it) }
             item.latitude?.let { o.put("latitude", it) }
             item.longitude?.let { o.put("longitude", it) }
+            item.droneMac?.let { o.put("droneMac", it) }
             arr.put(o)
         }
         return arr.toString()

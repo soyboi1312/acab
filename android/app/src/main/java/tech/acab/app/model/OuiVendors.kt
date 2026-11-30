@@ -149,7 +149,8 @@ val Detection.isOuiMatch: Boolean get() = method == 1
  *  starred or muted that MAC. Resolving here means the custom name reaches the log row, the detail
  *  screen, the map pin, the CSV export and notifications from one place. Rebuilt only when the
  *  watched/ignored lists change (a tap), so a plain map is plenty.
- *  Keys are ALWAYS lowercased MACs, matching how both lists store them. Mirrors iOS DeviceNames. */
+ *  Keys are the lists' own entries, lowercased: a MAC, or the id key of a row that carries an id.
+ *  Mirrors iOS DeviceNames. */
 object DeviceNames {
     @Volatile private var byMac: Map<String, String> = emptyMap()
     /** Bumped on every [rebuild]. A cache that derived something from [label] keys on this
@@ -158,7 +159,10 @@ object DeviceNames {
      *  `DeviceNames.revision` in BLEManager.swift. */
     @Volatile var revision: Int = 0
         private set
-    fun label(mac: String): String? = byMac[mac.lowercase()]?.takeIf { it.isNotEmpty() }
+    /** The name on the row's own entry: by its id key when it has one, else by its address (the
+     *  same two keys as [Detection.isListedIn], the id first because it names one device). */
+    fun label(d: Detection): String? =
+        (d.idKey?.let { byMac[it] } ?: byMac[d.mac.lowercase()])?.takeIf { it.isNotEmpty() }
     /** Watched wins over ignored if a MAC somehow lands on both list files. */
     fun rebuild(watchedPairs: List<Pair<String, String>>, ignoredPairs: List<Pair<String, String>>) {
         val m = HashMap<String, String>(watchedPairs.size + ignoredPairs.size)
@@ -170,7 +174,7 @@ object DeviceNames {
 }
 
 /** A name the USER assigned to this exact MAC on the managed-devices screen (watched or ignored). */
-val Detection.customName: String? get() = DeviceNames.label(mac)
+val Detection.customName: String? get() = DeviceNames.label(this)
 
 /** Best label we have: the user's own name, else advertised name, else UAS serial, else the
  *  manufacturer the device broadcast, else device class. Mirrors iOS Detection.displayName

@@ -161,14 +161,124 @@ final class MuteAndNearbyPolicyTests: XCTestCase {
         XCTAssertEqual(unrepresentedBoardRuleCount(boardCount: 1, localBoardBackedCount: 2), 0)
     }
 
-    func testHistoricalWatchedTypeDoesNotBypassCurrentMute() {
+    func testHistoricalWatchedTypeDoesNotBypassCurrentMute() throws {
         let mac = "aa:bb:cc:dd:ee:ff"
-        XCTAssertFalse(activeProjectionIncludes(
-            mac: mac, isCurrentlyWatched: false, activeIgnoredMacs: [mac]))
-        XCTAssertTrue(activeProjectionIncludes(
-            mac: mac, isCurrentlyWatched: true, activeIgnoredMacs: [mac]))
-        XCTAssertTrue(activeProjectionIncludes(
-            mac: mac, isCurrentlyWatched: false, activeIgnoredMacs: []))
+        // t:8 is a row the board typed WATCHED at capture time; only the current list counts.
+        let row = try wireRow(type: 8, mac: mac, id: nil)
+        XCTAssertFalse(activeProjectionIncludes(row, watched: [], activeIgnored: [mac]))
+        XCTAssertTrue(activeProjectionIncludes(row, watched: [mac], activeIgnored: [mac]))
+        XCTAssertTrue(activeProjectionIncludes(row, watched: [], activeIgnored: []))
+    }
+
+    // MARK: - Mute and watch identity for rows that carry an id
+
+    private func wireRow(type: Int, mac: String, id: String?) throws -> Detection {
+        var json: [String: Any] = ["t": type, "s": 0, "meth": 7, "c": 90, "mac": mac, "rssi": -70, "n": 1]
+        if let id { json["id"] = id }
+        return try Detection.decodeWireJSON(JSONSerialization.data(withJSONObject: json))
+    }
+
+    /// The board mutes on these bytes, so they are a cross-platform contract: the same two vectors
+    /// are pinned by the firmware host suite test_dedup_key.cpp and by android MuteIdentityTest.
+    /// FAILS if the hash, its byte order, the first-byte octet or the tag byte moves.
+    func testIdKeyMatchesTheBoardsDedupKey() throws {
+        XCTAssertEqual(detectionIdKey("1581F5FKD229C00A1234"), "8d:ef:e2:65:31:dd")
+        XCTAssertEqual(detectionIdKey("X6039A7K2"), "14:0a:ba:5b:58:dd")
+        XCTAssertTrue(isBoardPushableMac(detectionIdKey("X6039A7K2")), "the board's parser takes it")
+        // Only the rows the board keys on an id get one: a drone and a body cam that sent an id.
+        XCTAssertEqual(try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: "1581F5FKD229C00A1234").listKey,
+                       "8d:ef:e2:65:31:dd")
+        XCTAssertEqual(try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K2").listKey,
+                       "14:0a:ba:5b:58:dd")
+        XCTAssertEqual(try wireRow(type: 3, mac: "C2:10:20:30:40:50", id: nil).listKey, "c2:10:20:30:40:50")
+        XCTAssertEqual(try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "").listKey, "c2:10:20:30:40:50")
+        XCTAssertEqual(try wireRow(type: 5, mac: "c2:10:20:30:40:50", id: "X6039A7K2").listKey,
+                       "c2:10:20:30:40:50", "an id on any other type is not an identity")
+    }
+
+    /// F08: several body cams share one fixed address. Muting or starring one must not cover the
+    /// others. FAILS on the old rule (entry = the row's MAC), where every line about `other` flips.
+    /// TWIN: android MuteIdentityTest.
+    func testMutingOneCamOnASharedAddressLeavesTheOthers() throws {
+        let cam = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K2")
+        let other = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K3")
+        let muted: Set<String> = [cam.listKey]   // what ignoreDevice stores for a new rule
+        XCTAssertFalse(activeProjectionIncludes(cam, watched: [], activeIgnored: muted))
+        XCTAssertTrue(activeProjectionIncludes(other, watched: [], activeIgnored: muted))
+        XCTAssertTrue(cam.isListed(in: muted))
+        XCTAssertFalse(other.isListed(in: muted), "the star is per cam for the same reason")
+        XCTAssertTrue(activeProjectionIncludes(cam, watched: [cam.listKey], activeIgnored: muted),
+                      "a current star still outranks a current mute")
+    }
+
+    /// F02: a drone keeps its id across an address change, and so does its mute.
+    /// FAILS on the old rule: the second sighting reads unmuted.
+    func testAMutedDroneStaysMutedUnderAnotherAddress() throws {
+        let first = try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: "1581F5FKD229C00A1234")
+        let later = try wireRow(type: 4, mac: "4a:9c:00:7e:51:08", id: "1581F5FKD229C00A1234")
+        let stranger = try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: "1581F5FKD229C00A9999")
+        let muted: Set<String> = [first.listKey]
+        XCTAssertTrue(later.isListed(in: muted))
+        XCTAssertFalse(activeProjectionIncludes(later, watched: [], activeIgnored: muted))
+        XCTAssertFalse(stranger.isListed(in: muted), "another drone on the old address is not muted")
+    }
+
+    /// A board on firmware up to 2.2.4 knows only addresses, so a muted drone is sent as two
+    /// entries, its id key and the address it was muted on, and takes two of the board's 256. A
+    /// body cam is sent as its key alone: its address may be shared with other cams (F08).
+    /// FAILS if the drone's address stops being stored or pushed, if a cam's address is pushed,
+    /// or if the cap counts rules instead of entries. TWIN: android MuteIdentityTest.
+    func testAMutedDroneAlsoSendsItsAddressAndTakesTwoEntries() throws {
+        let drone = try wireRow(type: 4, mac: "60:60:1F:11:22:33", id: "1581F5FKD229C00A1234")
+        let cam = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K2")
+        let droneRule = muteRuleSeed(for: drone, replacing: nil)
+        let camRule = muteRuleSeed(for: cam, replacing: nil)
+        XCTAssertEqual(droneRule.mac, "8d:ef:e2:65:31:dd")
+        XCTAssertEqual(droneRule.droneMac, "60:60:1f:11:22:33")
+        XCTAssertNil(camRule.droneMac)
+        XCTAssertEqual(boardMuteEntries([droneRule, camRule]),
+                       ["8d:ef:e2:65:31:dd", "60:60:1f:11:22:33", "14:0a:ba:5b:58:dd"])
+        // A timed or place rule is enforced by the phone, so neither entry is sent.
+        var timed = droneRule
+        timed.expiresAt = Date(timeIntervalSince1970: 2_000_000_000)
+        XCTAssertEqual(boardMuteEntries([timed]), [])
+        // A drone with no id is its address already, and so is one a MAC rule already covers.
+        XCTAssertNil(muteRuleSeed(for: try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: nil),
+                                  replacing: nil).droneMac)
+        let macRule = IgnoredDevice(mac: "60:60:1f:11:22:33", label: "old rule")
+        let kept = muteRuleSeed(for: drone, replacing: macRule)
+        XCTAssertEqual(kept.mac, macRule.mac)
+        XCTAssertNil(kept.droneMac)
+        XCTAssertEqual(kept.label, "old rule")
+
+        // 254 entries used: a drone (two) still fits, and then nothing does. 255 used: a cam
+        // (one) fits and a drone does not.
+        let filler = (0..<254).map { IgnoredDevice(mac: String(format: "02:00:00:00:%02x:%02x", $0 / 256, $0 % 256), label: "") }
+        XCTAssertTrue(muteListHasRoom(for: droneRule, replacing: nil, in: filler))
+        XCTAssertFalse(muteListHasRoom(for: camRule, replacing: nil, in: filler + [droneRule]))
+        XCTAssertTrue(muteListHasRoom(for: camRule, replacing: nil, in: filler + [camRule]))
+        XCTAssertFalse(muteListHasRoom(for: droneRule, replacing: nil, in: filler + [camRule]))
+        // Editing a rule in place at capacity is still allowed.
+        XCTAssertTrue(muteListHasRoom(for: timed, replacing: droneRule, in: filler + [droneRule]))
+        // The list an existing install stored has no droneMac key, and still loads.
+        let stored = Data(#"[{"mac":"60:60:1f:11:22:33","label":"old rule"}]"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode([IgnoredDevice].self, from: stored), [macRule])
+    }
+
+    /// A list saved before this rule holds MACs only. Those entries keep muting by address, and
+    /// the dossier finds that rule for a row with an id so Unmute and Change can reach it.
+    func testAMacEntryStillCoversEveryRowAtThatAddress() throws {
+        let cam = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K2")
+        let other = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K3")
+        let stored = [IgnoredDevice(mac: "c2:10:20:30:40:50", label: "old rule")]
+        XCTAssertTrue(cam.isListed(in: ["c2:10:20:30:40:50"]))
+        XCTAssertTrue(other.isListed(in: ["c2:10:20:30:40:50"]))
+        XCTAssertEqual(muteRuleIndex(for: cam, in: stored), 0)
+        // The row's own id rule wins over the address rule once both exist.
+        let both = stored + [IgnoredDevice(mac: cam.listKey, label: "this cam")]
+        XCTAssertEqual(muteRuleIndex(for: cam, in: both), 1)
+        XCTAssertEqual(muteRuleIndex(for: other, in: both), 0)
+        XCTAssertNil(muteRuleIndex(for: other, in: [both[1]]))
     }
 
     func testWatchedFilterIncludesCurrentStarsWithoutReplacingUnderlyingType() {
