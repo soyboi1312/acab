@@ -1,0 +1,8 @@
+# Proposes updates for the actions the workflows use. android-release.yml pins each action to a
+# commit SHA with its release in a trailing comment; a Dependabot bump moves both.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
