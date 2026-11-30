@@ -2285,10 +2285,11 @@ internal fun muteListHasRoom(
 
 /** The rule a mute of [d] writes, before its scope is set. A rule that already covers the row
  *  ([prior], [muteRuleFor]'s choice) keeps its entry and its name; a new rule takes the row's
- *  [Detection.listKey]. A drone's id rule also carries the drone's current address (see
- *  [IgnoredDevice.droneMac]); nothing else does, and a drone covered by a MAC rule is already muted
- *  by that address. A rule edited through another row it covers (a drone's row at the muted
- *  address, heard before its ID) keeps the address it has. TWIN: muteRuleSeed in BLEManager.swift. */
+ *  [Detection.listKey]. An id rule also records the address its row has now: a drone's as
+ *  [IgnoredDevice.droneMac], which the board is sent, a body cam's as the phone-side
+ *  [IgnoredDevice.address]. A MAC rule records neither, and a rule edited through another row it
+ *  covers (a drone's row at the muted address, heard before its ID) keeps the addresses it has.
+ *  TWIN: muteRuleSeed in BLEManager.swift. */
 internal fun muteRuleSeed(d: Detection, prior: IgnoredDevice?): IgnoredDevice {
     val entry = prior?.mac ?: d.listKey
     // An id rule records the address its row has now: a drone's as droneMac, which the board is
@@ -2501,16 +2502,17 @@ internal fun boardIgnoreSyncAction(
  *
  *  [address], only on an id star (a drone, or a body cam sent with its serial): the address the
  *  row had when it was starred. The board is sent it as a second watch entry, so with that
- *  detector off the board still reports the device, as `t:8` by address, through the fallback that
- *  serves every MAC star. That fallback does not ask whether a detector is on: with it on, an
- *  advert from that address that no classifier claims raises `t:8` as well, a second row beside
- *  the device's own, as a star on the MAC always did. Two of the board's WATCH_CAP entries per
- *  such star. On the phone it
- *  covers only rows at that address that carry no id ([covers]): the `t:8` row and the device's
- *  frames heard before its id. With the detector off the board cannot tell cams on a shared address
- *  apart, so it reports every one of them as that one watched address, one muted by its serial
- *  included: there the star's address outranks that mute. Optional, so lists stored
- *  without it load. */
+ *  detector off and Desert off the board still reports the device, as `t:8` by address, through
+ *  the fallback that serves every MAC star. (Desert runs the classifiers whatever their toggle
+ *  says, so with it on the row arrives typed, with its id, and a mute by id applies.) That
+ *  fallback does not ask whether a detector is on: with it on, an advert from that address that
+ *  no classifier claims raises `t:8` as well, a second row beside the device's own, as a star on
+ *  the MAC always did. Two of the board's WATCH_CAP entries per such star. On the phone it covers
+ *  only rows at that address that carry no id ([covers]): the `t:8` row and the device's frames
+ *  heard before its id. With the detector off and Desert off the board cannot tell cams on a
+ *  shared address apart, so it reports every one of them as that one watched address, one muted
+ *  by its serial included: there the star's address outranks that mute. Optional, so lists
+ *  stored without it load. */
 data class WatchedDevice(val mac: String, val label: String, val address: String? = null) {
     /** Does this star cover the row? Through its own entry, or through its address for a row that
      *  carries no id. TWIN: WatchedDevice.covers in BLEManager.swift. */

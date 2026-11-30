@@ -1404,22 +1404,23 @@ final class DeviceNames {
 /// `mac` is the list entry, as on IgnoredDevice: a MAC, or the id key of a row that carries an id.
 /// The board stores an id key and matches nothing on it: while the row's detector is on it arrives
 /// with its own type, and the app is what stars it and lets it outrank a mute. `address` is what
-/// keeps an id star reported with the detector off.
+/// keeps an id star reported with the detector off and Desert off.
 struct WatchedDevice: Codable, Identifiable, Equatable {
     let mac: String
     var label: String
     /// Only on an id star (a drone, or a body cam sent with its serial): the address the row had
     /// when it was starred. The board is sent it as a second watch entry, so with that detector
-    /// off the board still reports the device, as `t:8` by address, through the fallback that
-    /// serves every MAC star. That fallback does not ask whether a detector is on: with it on,
-    /// an advert from that address that no classifier claims raises `t:8` as well, a second row
-    /// beside the device's own, as a star on the MAC always did. Two of the board's 256 entries
-    /// per such star. On the phone it covers
-    /// only rows at that address that carry no id (`covers`): the `t:8` row and the device's
-    /// frames heard before its id. With the detector off the board cannot tell cams on a shared
-    /// address apart, so it reports every one of them as that one watched address, one muted by
-    /// its serial included: there the star's address outranks that mute. Optional, so
-    /// lists stored without it load.
+    /// off and Desert off the board still reports the device, as `t:8` by address, through the
+    /// fallback that serves every MAC star. (Desert runs the classifiers whatever their toggle
+    /// says, so with it on the row arrives typed, with its id, and a mute by id applies.) That
+    /// fallback does not ask whether a detector is on: with it on, an advert from that address
+    /// that no classifier claims raises `t:8` as well, a second row beside the device's own, as a
+    /// star on the MAC always did. Two of the board's 256 entries per such star. On the phone it
+    /// covers only rows at that address that carry no id (`covers`): the `t:8` row and the
+    /// device's frames heard before its id. With the detector off and Desert off the board
+    /// cannot tell cams on a shared address apart, so it reports every one of them as that one
+    /// watched address, one muted by its serial included: there the star's address outranks that
+    /// mute. Optional, so lists stored without it load.
     var address: String? = nil
     var id: String { mac }
 
