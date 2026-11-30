@@ -914,7 +914,8 @@ static const uint32_t VENDOR_LOG_EVERY_MS = 5000;
 //     913                     16        los_angeles (2026-09-19)  12   aug-9-drive2  3
 // 32 slots covers every drive in the archive with room to spare; the worst observed is 23. This is
 // capture-build-only storage (the whole block sits under ACAB_CAPTURE_BUILD), so the 24 extra rows
-// cost 672 bytes that never ship in a product image.
+// cost 24 x sizeof(AcabVendorRec) (32 bytes each since the hit mask widened to 32 bits, 768 in
+// all) that never ship in a product image.
 //
 // NO EVICTION IS STILL THE RULE, and widening is not a substitute for it. First-fit with no ageing
 // is what keeps captures comparable across a drive, and it is also why arrival order decides who

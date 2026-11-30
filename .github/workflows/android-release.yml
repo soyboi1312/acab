@@ -67,7 +67,8 @@ jobs:
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      # PREFLIGHT, tag runs only (a manual run's ref is a branch, not a tag). Without it, a tag
+      # PREFLIGHT, on every run whose ref is a tag: a tag push, or the manual replace run from a
+      # tag. A manual dry run from a branch skips it. Without it, a tag
       # pushed before the version bump publishes a release whose name says one version and whose
       # APK installs as another, and a versionCode that did not climb is only caught by Play.
       # "Previous" is the android-v* tag that sorts just below this one (sort -V), so re-running

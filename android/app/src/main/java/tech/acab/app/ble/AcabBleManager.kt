@@ -2578,8 +2578,10 @@ class AcabBleManager(private val context: Context) {
     private var demoSeenWatermarkSnapshot: Pair<Long, Long>? = null
 
     // ---- offline-log replay UX ----
-    // True from the moment a reconnect requests the buffer replay (startBufferHandshake) until the
-    // board's end sentinel lands (onHistEnd). Drives the subtle "syncing offline log…" pill.
+    // True from the board's {"hist":"begin"} lead-in when it reports records to replay (total > 0)
+    // until its end sentinel lands (onHistEnd). startBufferHandshake clears it rather than raising
+    // it, so a connect with the buffer off or empty shows no pill. Drives the subtle "syncing
+    // offline log…" pill.
     private val _syncingOfflineLog = MutableStateFlow(false)
     val syncingOfflineLog: StateFlow<Boolean> = _syncingOfflineLog.asStateFlow()
 
