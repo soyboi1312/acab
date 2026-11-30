@@ -2338,9 +2338,11 @@ internal val IgnoredDevice.reach: EntryReach get() = EntryReach(mac, droneMac, a
  *      on the board's ignore list, which drops every row from it, the starred one included.
  *  Deliberately NOT a conflict: an id star and another id's rule made at the same address with no
  *  address entry of its own (one body cam starred, another muted, on a shared address).
- *  [keysAtNewEntry]: the one thing no entry records. When the NEW entry is a MAC, the id keys of
- *  the rows heard from that address right now, so an id entry made elsewhere whose device has
- *  since moved there is seen too. Empty for a new id entry. The caller reads it from the store.
+ *  [keysAtNewEntry]: the one thing no entry records, the id keys of the rows heard right now from
+ *  an address the NEW entry claims whole: its own entry when that is a MAC, or the address a new
+ *  drone rule sends the board, which drops every row from it. So an id entry made elsewhere whose
+ *  device has since moved there is seen too. Empty for a new star on an id, and for a body cam's
+ *  rule (see the private keysAtNewEntry below). The caller reads it from the store.
  *  TWIN: entriesOverlap in BLEManager.swift. */
 internal fun entriesOverlap(new: EntryReach, existing: EntryReach, keysAtNewEntry: Set<String>): Boolean =
     new.own == existing.own ||
@@ -2350,9 +2352,17 @@ internal fun entriesOverlap(new: EntryReach, existing: EntryReach, keysAtNewEntr
         existing.own in keysAtNewEntry
 
 /** The id keys the overlap rule is given for a new entry made from row [d]: those heard at the
- *  row's address, and only when the entry IS that address (see [entriesOverlap]). */
-private fun keysAtNewEntry(own: String, d: Detection, keysAtRowAddress: Set<String>): Set<String> =
-    if (own == d.mac.lowercase()) keysAtRowAddress else emptySet()
+ *  row's address, when the new entry claims that whole address. That is an entry that IS the
+ *  address, and a rule whose [boardDropAddress] (a drone rule's droneMac) is the address: the
+ *  board's ignore list drops every row from it, so a star on ANOTHER id now heard there would be
+ *  starred on the phone and dropped by the board. A star passes null: its address goes on the
+ *  watch list, which drops nothing. TWIN: keysAtNewEntry in BLEManager.swift. */
+private fun keysAtNewEntry(
+    own: String, boardDropAddress: String?, d: Detection, keysAtRowAddress: Set<String>,
+): Set<String> {
+    val rowMac = d.mac.lowercase()
+    return if (own == rowMac || boardDropAddress == rowMac) keysAtRowAddress else emptySet()
+}
 
 /** How a list edit ended. [Applied] carries the lists to commit, which equal the input when the
  *  edit changed nothing (the row was already starred, or already had that rule). */
@@ -2373,7 +2383,7 @@ internal fun listsAfterStar(
     if (lists.watched.any { it.covers(d) }) return ListEdit.Applied(lists)
     val star = watchSeed(d)
     if (!watchListHasRoom(star, lists.watched, cap)) return ListEdit.RefusedFull
-    val keys = keysAtNewEntry(star.mac, d, keysAtRowAddress)
+    val keys = keysAtNewEntry(star.mac, null, d, keysAtRowAddress)
     return ListEdit.Applied(ManagedLists(
         ignored = lists.ignored.filterNot { entriesOverlap(star.reach, it.reach, keys) },
         watched = lists.watched + star,
@@ -2391,7 +2401,7 @@ internal fun listsAfterMute(
     val seed = muteRuleSeed(d, prior)
     if (!muteListHasRoom(seed, prior, lists.ignored, cap)) return ListEdit.RefusedFull
     val rule = seed.copy(expiresAt = expiresAt, latitude = latitude, longitude = longitude)
-    val keys = keysAtNewEntry(rule.mac, d, keysAtRowAddress)
+    val keys = keysAtNewEntry(rule.mac, rule.droneMac, d, keysAtRowAddress)
     return ListEdit.Applied(ManagedLists(
         ignored = if (prior == null) lists.ignored + rule
         else lists.ignored.map { if (it.mac == rule.mac) rule else it },
@@ -8622,6 +8632,9 @@ class AcabBleManager(private val context: Context) {
             if (after == before) return@serialized
             if (!commitManagedLists(after.ignored, after.watched)) return@serialized
             withdrawAlerts(emptyList(), before, after)
+            // A star changes what the feed shows only against a mute rule (it outranks one). The
+            // condition iOS's install uses for a star-only change.
+            if (after.ignored.isNotEmpty()) publishNow()
         }
     }
 
@@ -8635,6 +8648,7 @@ class AcabBleManager(private val context: Context) {
             if (after == before) return@serialized
             if (!commitManagedLists(after.ignored, after.watched)) return@serialized
             withdrawAlerts(listOf(d), before, after)
+            if (after.ignored.isNotEmpty()) publishNow()   // see unwatch(mac)
         }
     }
 
