@@ -142,7 +142,7 @@ jobs:
       # summary instead of making someone re-run it locally to find out.
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-unit-test-results
           path: android/app/build/test-results/testDebugUnitTest/*.xml
@@ -179,7 +179,7 @@ jobs:
           sha256sum "beacons-${GITHUB_REF_NAME}.apk" "beacons-${GITHUB_REF_NAME}.aab" > SHA256SUMS
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: beacons-${{ github.ref_name }}
           path: dist/*
@@ -190,7 +190,7 @@ jobs:
       # (BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map), which Play also reads, so the
       # .aab on the Release is the permanent copy and this artifact may expire (90 days max on a public repo).
       - name: Upload R8 mapping
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: beacons-${{ github.ref_name }}-r8-mapping
           path: android/app/build/outputs/mapping/release/mapping.txt

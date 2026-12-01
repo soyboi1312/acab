@@ -66,7 +66,7 @@ jobs:
       # summary instead of making someone re-run it locally to find out.
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: android-unit-test-results
           path: android/app/build/test-results/testDebugUnitTest/*.xml
@@ -92,7 +92,7 @@ jobs:
 
       - name: Upload lint report
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: android-lint-report
           path: android/app/build/reports/lint-results-release.*
