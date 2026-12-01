@@ -47,7 +47,7 @@ class ManagedListModelTest {
     }
 
     /** Rows that never move: the shared address with no id (what the board sends for it with the
-     *  detector off, or before a serial is heard), two cams on it, the drone's frames heard before
+     *  detector and desert mode off, or before a serial is heard), two cams on it, the drone's frames heard before
      *  its ID at each of its addresses, one aircraft seen under two ids on one address, and a
      *  second id heard at the drone's other address. That last row is what the moving drone lands
      *  beside: muting it sends that address to the board, with the starred drone now on it. */

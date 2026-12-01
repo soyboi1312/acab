@@ -162,7 +162,8 @@ class MuteIdentityTest {
     }
 
     /** A star on a row that carries an id keeps its id key and also sends the row's address, so
-     *  with that detector off the board still reports the device, as t:8 by address. On the phone
+     *  with that detector and desert mode off the board still reports the device, as t:8 by
+     *  address. On the phone
      *  the address reaches only rows there with NO id: the board's t:8 row and the device's frames
      *  heard before its id. Never another id, or starring one body cam on a shared address would
      *  star every cam on it.
@@ -172,7 +173,7 @@ class MuteIdentityTest {
     @Test fun anIdStar_alsoSendsItsAddressAndCoversOnlyIdlessRowsThere() {
         val cam = wireRow(3, "C2:10:20:30:40:50", "X6039A7K2")
         val other = wireRow(3, "c2:10:20:30:40:50", "X6039A7K3")
-        val boardRow = wireRow(8, "c2:10:20:30:40:50", null)   // detector off: t:8 by address
+        val boardRow = wireRow(8, "c2:10:20:30:40:50", null)   // detector and desert mode off: t:8 by address
         val elsewhere = wireRow(8, "c2:10:20:30:40:51", null)
 
         val star = watchSeed(cam)

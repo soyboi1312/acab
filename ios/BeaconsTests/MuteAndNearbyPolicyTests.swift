@@ -306,7 +306,8 @@ final class MuteAndNearbyPolicyTests: XCTestCase {
     }
 
     /// A star on a row that carries an id keeps its id key and also sends the row's address, so
-    /// with that detector off the board still reports the device, as `t:8` by address. On the
+    /// with that detector and desert mode off the board still reports the device, as `t:8` by
+    /// address. On the
     /// phone the address reaches only rows there with NO id: the board's `t:8` row and the
     /// device's frames heard before its id. Never another id, or starring one body cam on a
     /// shared address would star every cam on it.
@@ -316,7 +317,7 @@ final class MuteAndNearbyPolicyTests: XCTestCase {
     func testAnIdStarAlsoSendsItsAddressAndCoversOnlyIdlessRowsThere() throws {
         let cam = try wireRow(type: 3, mac: "C2:10:20:30:40:50", id: "X6039A7K2")
         let other = try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K3")
-        let boardRow = try wireRow(type: 8, mac: "c2:10:20:30:40:50", id: nil)   // detector off: t:8 by address
+        let boardRow = try wireRow(type: 8, mac: "c2:10:20:30:40:50", id: nil)   // detector and desert mode off: t:8 by address
         let elsewhere = try wireRow(type: 8, mac: "c2:10:20:30:40:51", id: nil)
 
         let star = watchSeed(for: cam)
