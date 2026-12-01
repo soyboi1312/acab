@@ -27,6 +27,20 @@
 // field above 1023 is therefore un-shippable over the air: the apps compare unclamped, would keep offering
 // the update, and the board would refuse it forever. Bump the MINOR when the patch field runs out.
 //
+// 2.2.5: mutes by id, and one category gate. An ignore-list entry can be a row's dedup key as well as
+//        a MAC, so a Remote ID drone or a body cam sent with its serial is dropped by its id
+//        whatever address carries it (acabIgnoreListDrops in dedup_key.h); a drone's frames from a
+//        new address still alert until one there carries the id. Mesh-Detect no longer relays, or
+//        blinks for, a category that is switched off while Desert mode forces its classifier; it
+//        asks the gate the buzzer asks (category_gate.h), which also holds a Motorola or WatchGuard
+//        OUI hit to its own opt-in. Emptying the ignore or watch list removes its stored entries
+//        from NVS. otaFinish arms its deadline under the lock the loop watchdog reads it under.
+//        Capture builds only: 15 more Bluetooth SIG numbers and a 32-bit row mask.
+//        No partition, fw label, signing key, BLE proto, RING_FORMAT, wire-key or NVS-key change;
+//        the OTA receiver changes only in that lock. Older apps send no id keys, so this can go
+//        live before the 2.2.9 apps. The other order leaves a body cam muted by its serial
+//        sounding until the board updates. nRF app unchanged (v3).
+//        beacon-board: RAM 78844 bytes (same as 2.2.4), flash 1035481 bytes (+280).
 // 2.2.4: finder focus. The {"focus":"<mac>"} config key lets that one device's repeat sightings
 //        past the firehose gate, at most one per 250 ms, so the apps' full-screen finder can walk a
 //        network camera down. After 12 s the Wi-Fi hop parks on the channel where the device read
@@ -353,7 +367,7 @@
 // 2.0.0: the Colonel Panic builds pick up the full v2 detection set the beacon board ships
 // with (offline buffer, watchlist/custom category, ignore list, refreshed OUIs, glasses).
 #ifndef ACAB_FW_VERSION
-#define ACAB_FW_VERSION "2.2.4"
+#define ACAB_FW_VERSION "2.2.5"
 #endif
 
 #endif // ACAB_VERSION_H

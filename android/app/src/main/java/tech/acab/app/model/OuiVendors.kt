@@ -149,28 +149,49 @@ val Detection.isOuiMatch: Boolean get() = method == 1
  *  starred or muted that MAC. Resolving here means the custom name reaches the log row, the detail
  *  screen, the map pin, the CSV export and notifications from one place. Rebuilt only when the
  *  watched/ignored lists change (a tap), so a plain map is plenty.
- *  Keys are ALWAYS lowercased MACs, matching how both lists store them. Mirrors iOS DeviceNames. */
+ *  Keys are the lists' own entries, lowercased: a MAC, or the id key of a row that carries an id.
+ *  Mirrors iOS DeviceNames. */
 object DeviceNames {
     @Volatile private var byMac: Map<String, String> = emptyMap()
+    /** Names under an id rule's or id star's address entry (IgnoredDevice.droneMac,
+     *  WatchedDevice.address). Kept apart from [byMac] because they name only rows with no id, as
+     *  [ListEntries.addresses] covers only those: in one map, a star on one body cam would name
+     *  every cam on its shared address. */
+    @Volatile private var byAddress: Map<String, String> = emptyMap()
     /** Bumped on every [rebuild]. A cache that derived something from [label] keys on this
      *  instead of re-resolving every MAC per pass: LogSearchIndex (LogScreen.kt) reuses a row's
      *  folded haystack while the revision it was built under still stands. TWIN: iOS
      *  `DeviceNames.revision` in BLEManager.swift. */
     @Volatile var revision: Int = 0
         private set
-    fun label(mac: String): String? = byMac[mac.lowercase()]?.takeIf { it.isNotEmpty() }
-    /** Watched wins over ignored if a MAC somehow lands on both list files. */
-    fun rebuild(watchedPairs: List<Pair<String, String>>, ignoredPairs: List<Pair<String, String>>) {
+    /** The name on the entry that covers the row, by the rule of [Detection.isListedIn]: its id
+     *  key first (it names one device), then a MAC entry on its address, then, for a row with no
+     *  id, an address entry. */
+    fun label(d: Detection): String? {
+        val address = d.mac.lowercase()
+        val v = d.idKey?.let { byMac[it] } ?: byMac[address]
+            ?: if (d.idKey == null) byAddress[address] else null
+        return v?.takeIf { it.isNotEmpty() }
+    }
+    /** Watched wins over ignored if a MAC somehow lands on both list files. [addressPairs] are the
+     *  address entries of id rules and id stars (see [byAddress]), ignored first then watched. */
+    fun rebuild(
+        watchedPairs: List<Pair<String, String>>, ignoredPairs: List<Pair<String, String>>,
+        addressPairs: List<Pair<String, String>> = emptyList(),
+    ) {
         val m = HashMap<String, String>(watchedPairs.size + ignoredPairs.size)
         ignoredPairs.forEach { (mac, l) -> if (l.isNotEmpty()) m[mac.lowercase()] = l }
         watchedPairs.forEach { (mac, l) -> if (l.isNotEmpty()) m[mac.lowercase()] = l }
+        val a = HashMap<String, String>(addressPairs.size)
+        addressPairs.forEach { (mac, l) -> if (l.isNotEmpty()) a[mac.lowercase()] = l }
         byMac = m
+        byAddress = a
         revision++
     }
 }
 
 /** A name the USER assigned to this exact MAC on the managed-devices screen (watched or ignored). */
-val Detection.customName: String? get() = DeviceNames.label(mac)
+val Detection.customName: String? get() = DeviceNames.label(this)
 
 /** Best label we have: the user's own name, else advertised name, else UAS serial, else the
  *  manufacturer the device broadcast, else device class. Mirrors iOS Detection.displayName

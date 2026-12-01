@@ -262,8 +262,12 @@ OtaResult otaWrite(const uint8_t* d, size_t n) {
 OtaResult otaFinish() {
     if (!gActive) return OTA_ERR_STATE;
     if (gRecv < gExpect) {
-        gAwaitingFinish   = true;
+        // Under the lock otaPendingFinishExpired reads both under, on the loop task: unlocked, it
+        // could see the flag beside the previous deadline (0 on the first OTA since boot), read
+        // that as expired and abort a complete transfer.
+        OtaLock lk;
         gFinishDeadlineMs = millis() + 1500;   // let a straggler chunk (same host task) complete it
+        gAwaitingFinish   = true;
         return OTA_PENDING;
     }
     return otaDoFinish();

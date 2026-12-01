@@ -19,6 +19,7 @@
 #include "bodycam_vendor_signatures.h"
 #include "axon_detect.h"     // for the axonIsEnabled() declaration this file has to satisfy
 #include "desert_detect.h"   // ditto desertIsEnabled()
+#include "category_gate.h"   // acabCategoryEnabled: the alert half of the sub-toggle (section 1)
 #include "detection.h"
 #include <cstdio>
 #include <cstring>
@@ -35,6 +36,13 @@ bool axonIsEnabled()          { return gAxonOn; }
 void axonSetEnabled(bool e)   { gAxonOn = e; }
 bool desertIsEnabled(void)    { return gDesertOn; }
 void desertSetEnabled(bool e) { gDesertOn = e; }
+// category_gate.h names every category's getter. Only the body-cam arm is driven here, so the
+// rest are constants, defined so this file links.
+bool trackerIsEnabled() { return true; }
+bool flockIsEnabled()   { return true; }
+bool droneIsEnabled()   { return true; }
+bool glassesIsEnabled() { return true; }
+bool netcamIsEnabled()  { return true; }
 
 #include "host_check.h"   // failures, chk_impl, the chk macro (and why it must stay a macro)
 // Same reporting shape for the scalar fields of the emitted record (type / method / source /
@@ -125,6 +133,28 @@ int main() {
     setGates(false, false, true);
     { bool got = runBle(MAC_MOTO);
       chk("both toggles OFF + Desert ON -> forced hit", got, true, d.confidence, 45, d.detail); }
+    // THE ALERT HALF of that concern. Desert forces the classification; the sink's category gate
+    // (acabCategoryEnabled, what the buzzer, the LED and the mesh relay ask) must still honour
+    // BOTH switches. Until 2026-11-30 it checked the body-cam category alone, so in the default
+    // configuration plus Desert a Motorola radio played the body-cam alert with the opt-in off.
+    chkVal("forced hit, both OFF -> gate closed", acabCategoryEnabled(d) ? 1 : 0, 0);
+    setGates(false, true, true); runBle(MAC_MOTO);
+    chkVal("forced hit, opt-in OFF + category ON -> gate closed", acabCategoryEnabled(d) ? 1 : 0, 0);
+    setGates(true, false, true); runBle(MAC_MOTO);
+    chkVal("forced hit, opt-in ON + category OFF -> gate closed", acabCategoryEnabled(d) ? 1 : 0, 0);
+    setGates(true, true, true); runBle(MAC_MOTO);
+    chkVal("opt-in ON + category ON -> gate open", acabCategoryEnabled(d) ? 1 : 0, 1);
+    setGates(false, true, true); runBle(MAC_WG);
+    chkVal("WatchGuard forced hit, opt-in OFF -> gate closed", acabCategoryEnabled(d) ? 1 : 0, 0);
+    // A body-cam row this module did NOT emit answers to the category alone: the Motorola opt-in
+    // being off must never quiet an Axon camera.
+    { AcabDetection ax;
+      acabInit(&ax, ACAB_AXON_BODYCAM, SRC_BLE, MAC_AXON, -70);
+      ax.method = M_OUI;
+      snprintf(ax.detail, sizeof(ax.detail), "Axon OUI");
+      chkVal("Axon row, Motorola opt-in OFF -> gate open", acabCategoryEnabled(ax) ? 1 : 0, 1);
+      gAxonOn = false;
+      chkVal("Axon row, category OFF -> gate closed", acabCategoryEnabled(ax) ? 1 : 0, 0); }
     gDesertOn = false;
 
     // ---------------------------------------------------------------------------------------

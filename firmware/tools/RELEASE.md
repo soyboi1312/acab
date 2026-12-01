@@ -37,8 +37,17 @@ Focused tooling tests:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover \
-  -s firmware/tools/tests -p 'test_release_tools.py' -v
+  -s firmware/tools/tests -p 'test_*.py' -v
 ```
+
+The cases that read or run the sibling's `build-beacon-flasher.sh` skip when `../soyboi.tech` is
+absent, and the last line of the run counts them (`skipped=N`). Prefix the command with
+`SIBLING_REQUIRED=1` on a machine that has the sibling: a skip is then a failure.
+
+`python3 firmware/tools/verify-release-artifacts.py --committed` is the check CI and the Pages
+deploy run on `web/` as committed. It reads no file time, source version or sibling: each manifest
+must name its own four parts at its chip's offsets, each app image's `esp_app_desc` must carry its
+manifest's version and its filename's product, and the page footer must match the manifests.
 
 ## New wire strings ship app-first
 

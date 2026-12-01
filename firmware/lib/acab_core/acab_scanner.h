@@ -123,7 +123,9 @@ bool acabScannerReArmCapture(volatile bool* ownerCaptureBlocked);
 bool acabScannerBlockCaptureForOwnerSession();
 bool acabScannerAdmitCaptureForOwnerSession();
 
-// Whitelist: silently drop detections from these MACs (no report/beep/mesh).
+// Whitelist: silently drop detections from these MACs (no report/beep/mesh). An entry may
+// instead be the dedup key of a row that carries an id (acabIgnoreListDrops in dedup_key.h), which
+// drops that drone or body cam under any address.
 // App-pushed over config; held in RAM + persisted to NVS across boots (the app also
 // re-sends on reconnect).
 void acabScannerSetIgnoreList(const uint8_t macs[][6], int count);
@@ -237,7 +239,7 @@ void acabScannerSetCmdSink(AcabCmdSink sink);
 // an absent signal proves nothing. Reported on the [diag] line.
 uint32_t acabScannerWifiDiagSent();
 uint32_t acabScannerWifiDiagDropped();
-// Official vendor BLE identifiers (Bluetooth SIG assigned numbers), counted per advert. The three
+// Official vendor BLE identifiers (Bluetooth SIG assigned numbers), counted per advert. The
 // groups are tallied separately because they sit on different tracks: Axon/TASER is the first
 // field-validation target, Motorola Solutions rides along in capture only, and PCAM (company ID
 // 0x087F) was added to learn whose a recurring device family was. That is answered: it resolves
@@ -248,7 +250,14 @@ uint32_t acabScannerWifiDiagDropped();
 uint32_t acabScannerVendorAxon();
 uint32_t acabScannerVendorMoto();
 uint32_t acabScannerVendorPcam();
-// vendor_macs counts table ROWS in use, summed over the three tables, not distinct MACs. Routing
+// Added 2026-11-30, registry-sourced and not yet heard on the air (the VendorGroup comment in
+// vendor_capture.h says what each bundles): tracker makers' own numbers, wearable recorders and
+// camera glasses, cloud-camera vendors. Each counts several registrants; the row tag on the
+// [vendor] line is what tells them apart.
+uint32_t acabScannerVendorTrk();
+uint32_t acabScannerVendorWear();
+uint32_t acabScannerVendorCam();
+// vendor_macs counts table ROWS in use, summed over every group's table, not distinct MACs. Routing
 // is per advert and no lookup spans the tables (GROUP ROUTING in vendor_capture.h). Adverts from
 // one MAC that share a lowest group reach one table and, once the MAC holds a row there, share
 // that row. A MAC whose adverts have different lowest groups can hold a row in each table they
@@ -269,7 +278,7 @@ uint32_t acabScannerVendorPcam();
 // its cut only once that version is tagged, so a ROUTING correction landing while its own cut is
 // still open (2.0.8 was, when this was written) belongs in that paragraph as well.
 uint32_t acabScannerVendorMacs();
-// vendor_full is the SUM of the per-table overflow counts across all three groups, so a non-zero
+// vendor_full is the SUM of the per-table overflow counts across every group, so a non-zero
 // value says capture is incomplete but NOT which table lost rows. The only per-table signal is the
 // throttled serial line "[vendor] TABLE FULL (<table>, N slots) dropped=N refused=<mac>" that the
 // ingest path prints; read that to learn which group overflowed and to recover one address it

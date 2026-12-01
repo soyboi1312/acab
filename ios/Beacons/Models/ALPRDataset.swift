@@ -103,8 +103,9 @@ final class ALPRStore: ObservableObject {
     /// so a user who ever explicitly flipped the layer keeps that stored choice over the
     /// shipped default. Being on (by default or by choice) triggers the first download.
     @Published private(set) var enabled: Bool
-    /// When the last manifest freshness check COMPLETED (success or already-up-to-date; a dead
-    /// network stamps nothing). Persisted so the map settings caption survives relaunch.
+    /// When a freshness check last ENDED WITH THE CACHE CURRENT (downloaded, or already up to
+    /// date; a dead network or a failed download stamps nothing, see markChecked). Persisted so
+    /// the map settings caption survives relaunch.
     @Published private(set) var lastChecked: Date?
     /// How the most recent fetch ended, for the settings row's inline outcome. nil until a
     /// fetch has run this session.
@@ -201,7 +202,7 @@ final class ALPRStore: ObservableObject {
     private let enabledKey = "acab.alpr.enabled"
     private let versionKey = "acab.alpr.version"      // last-downloaded dataset `updated`
     private let shaKey = "acab.alpr.sha256"           // exact bytes behind the version caption
-    private let lastCheckedKey = "acab.alpr.lastChecked"   // epoch seconds of the last completed manifest check
+    private let lastCheckedKey = "acab.alpr.lastChecked"   // epoch seconds of the last check that left the cache current
     private let fetchSlot = ALPRFetchSlot()
     private var restartWanted = false
 
@@ -216,6 +217,23 @@ final class ALPRStore: ObservableObject {
     nonisolated static let allowedDatasetHost = "soyboi.tech"
     nonisolated static let maxManifestBytes = 64 * 1024
     nonisolated static let maxDatasetBytes = 8 * 1024 * 1024
+
+    /// How long the app waits, after a check that left the cache current, before it asks for the
+    /// manifest again BY ITSELF (launch, the layer switched on). A check that failed is not held
+    /// to this: it is tried again on the next launch or enable. The dataset's version is a calendar day, so asking more often learns nothing,
+    /// and every request tells the host that this address opened the app. `refreshNow()`, the
+    /// settings panel's "check for updates", is the user asking and is not held to this.
+    /// TWIN: android ALPR_AUTO_CHECK_MS, the same day.
+    nonisolated static let autoCheckInterval: TimeInterval = 24 * 60 * 60
+
+    /// True when the automatic path should make its manifest request: no dataset is loaded, no
+    /// check has ever left the cache current (markChecked), the last one that did is at least
+    /// `autoCheckInterval` old, or the clock went backwards past it. TWIN: android alprAutoCheckDue.
+    nonisolated static func autoCheckDue(lastChecked: Date?, now: Date, cacheLoaded: Bool) -> Bool {
+        guard cacheLoaded, let lastChecked else { return true }
+        let age = now.timeIntervalSince(lastChecked)
+        return age < 0 || age >= autoCheckInterval
+    }
 
     private init() {
         // Nil-check, not bool(forKey:): a missing value is a fresh install and takes the
@@ -499,10 +517,15 @@ final class ALPRStore: ObservableObject {
 
     // MARK: fetch + cache
 
-    /// Freshen the dataset if the layer is on. Non-blocking, failure-tolerant: a bad network or
-    /// hash mismatch leaves the cached points in place and never throws into the UI.
+    /// Freshen the dataset if the layer is on and an automatic check is due (`autoCheckDue`).
+    /// Non-blocking, failure-tolerant: a bad network or hash mismatch leaves the cached points in
+    /// place and never throws into the UI. Callers run it AFTER `loadFromDisk()` (init and
+    /// setEnabled both do), so the gate and fetch() see the cache that is really there: a call
+    /// made before the disk load used to find no nodes and download the whole dataset again.
     func refresh() {
-        guard enabled else { return }
+        guard enabled,
+              Self.autoCheckDue(lastChecked: lastChecked, now: Date(), cacheLoaded: !nodes.isEmpty)
+        else { return }
         if fetchSlot.isRunning {
             restartWanted = true
             return
@@ -532,6 +555,16 @@ final class ALPRStore: ObservableObject {
             self.restartWanted = false
             self.refresh()
         })
+    }
+
+    /// Stamp a check that ENDED WITH THE CACHE CURRENT: confirmed up to date, or downloaded,
+    /// cached and installed. Not at the manifest: `autoCheckDue` reads this stamp, so a download
+    /// that failed after a good manifest would otherwise leave the older dataset in place with no
+    /// automatic retry for a day. TWIN: android AlprStore.markChecked.
+    private func markChecked() {
+        let now = Date()
+        lastChecked = now
+        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: lastCheckedKey)
     }
 
     private func fetch() async {
@@ -589,10 +622,6 @@ final class ALPRStore: ObservableObject {
             if allNotPublished { outcome = .notPublished }
             return
         }
-        // Manifest check completed (whatever the version says): stamp it for the
-        // settings caption's "checked X ago". Failures above deliberately stamp nothing.
-        lastChecked = Date()
-        UserDefaults.standard.set(lastChecked!.timeIntervalSince1970, forKey: lastCheckedKey)
         // Already have this version cached + loaded? Nothing to do.
         if !nodes.isEmpty,
            Self.cacheIdentityMatches(
@@ -605,6 +634,7 @@ final class ALPRStore: ObservableObject {
                loadedFormat: loadedFormat
            ) {
             updated = manifest.updated
+            markChecked()
             outcome = .upToDate
             return
         }
@@ -674,6 +704,7 @@ final class ALPRStore: ObservableObject {
         loadedFormat = parsed.wireFormat
         loadedSHA256 = expectedHash
         updated = manifest.updated
+        markChecked()
         outcome = .updated(count: parsed.coords.count)
         UserDefaults.standard.set(manifest.updated, forKey: versionKey)
         UserDefaults.standard.set(expectedHash, forKey: shaKey)

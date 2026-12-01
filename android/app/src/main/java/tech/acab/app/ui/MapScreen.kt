@@ -141,6 +141,7 @@ import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 import tech.acab.app.ble.ACTIVE_NEARBY_WINDOW_MS
 import tech.acab.app.ble.AcabBleManager
+import tech.acab.app.ble.watchEntries
 import tech.acab.app.model.Detection
 import tech.acab.app.model.DeviceType
 import tech.acab.app.model.validCoord
@@ -891,9 +892,7 @@ fun MapScreen(
         ) { mapEvidenceRev = it }
     }
     val watchedList by ble.watched.collectAsState()
-    val watchedMacs = remember(watchedList) {
-        watchedList.mapTo(HashSet(watchedList.size)) { it.mac.lowercase() }
-    }
+    val watchedMacs = remember(watchedList) { watchEntries(watchedList) }
     // Saveable (under the tab shell's SaveableStateProvider): a tab switch must not clear a lens.
     var filter by rememberSaveable { mutableStateOf<String?>(null) }   // category key (null = all)
     // Where the user last left the camera; re-applied when the MapView is rebuilt after a tab
@@ -3347,8 +3346,8 @@ private fun checkedAgo(epochMs: Long): String =
     if (System.currentTimeMillis() - epochMs < 60_000) "just now" else relativeAgo(epochMs)
 
 /** Dataset status + manual refresh for the known-ALPR layer, shown in the options sheet only
- *  while the layer is on. The caption reads count / dataset date / last manifest check straight
- *  off the store; the row re-runs the store's existing refresh path (manifest check -> conditional
+ *  while the layer is on. The caption reads count / dataset date / the last check that left the
+ *  cache current (AlprStore.markChecked; a failed check does not move it) straight off the store; the row re-runs the store's existing refresh path (manifest check -> conditional
  *  download -> sha256 verify) and flashes the outcome inline. Double-taps are guarded twice:
  *  the row is not clickable while a fetch is in flight, and the store's own fetch gate drops
  *  extras. */

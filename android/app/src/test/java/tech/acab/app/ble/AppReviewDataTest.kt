@@ -115,6 +115,35 @@ class AppReviewDataTest {
             detectionAlertText(DeviceType.TRACKER, "‮\n", 72, redact = false).second)
     }
 
+    /** FAILS on the old gate, which asked only about the row's own category: the first line, a
+     *  starred tracker with only the watched switch on. iOS twin: AppReviewDataTests
+     *  testStarredDeviceAlertsUnderWatchedWhenItsOwnCategoryIsOff. */
+    @Test
+    fun starredDeviceAlertsUnderWatchedWhenItsOwnCategoryIsOff() {
+        val onlyWatched = { t: DeviceType -> t == DeviceType.WATCHED }
+        assertEquals(DeviceType.WATCHED,
+            detectionAlertCategory(DeviceType.TRACKER, watched = true, isEnabled = onlyWatched))
+        assertNull(detectionAlertCategory(DeviceType.TRACKER, watched = false, isEnabled = onlyWatched))
+        val onlyTracker = { t: DeviceType -> t == DeviceType.TRACKER }
+        assertEquals(DeviceType.TRACKER,
+            detectionAlertCategory(DeviceType.TRACKER, watched = true, isEnabled = onlyTracker))
+        assertNull(detectionAlertCategory(DeviceType.BODY_CAM, watched = true, isEnabled = onlyTracker))
+        // The alert is titled for the category it went out under; the body still names the device.
+        assertEquals("Watched device" to "AirTag detected, 80% confidence.",
+            detectionAlertText(DeviceType.TRACKER, "AirTag", 80, redact = false,
+                titleType = DeviceType.WATCHED))
+    }
+
+    /** FAILS before "_ls" was read back, when a reloaded row's last-seen was its first-seen: the
+     *  first line. A row written before the key existed, or a stamp older than first-seen, falls
+     *  back to first-seen. */
+    @Test
+    fun storedLastSeenSurvivesAReload() {
+        assertEquals(5_000L, storedLastSeen(JSONObject().put("_fs", 1_000L).put("_ls", 5_000L), 1_000L))
+        assertEquals(1_000L, storedLastSeen(JSONObject().put("_fs", 1_000L), 1_000L))
+        assertEquals(1_000L, storedLastSeen(JSONObject().put("_ls", 10L), 1_000L))
+    }
+
     /** FAILS on the old notifier, which kept the category and the name in the alert itself while
      *  redaction was on. The sentence is the iOS placeholder too (S6), so it is pinned literally. */
     @Test

@@ -208,7 +208,7 @@ PY
 )"; then
   echo "!! could not read a single OTA-compatible ACAB_FW_VERSION from acab_version.h."
   echo "!! Refusing to stage: the binaries would be new while the manifests and the page footer"
-  echo "!! still advertise the previous version, and a plain push to Pages runs no verifier."
+  echo "!! still advertise the previous version."
   exit 1
 fi
 
@@ -299,10 +299,11 @@ ver, root = sys.argv[1], sys.argv[2]
 # subn, not sub: a substitution that matched NOTHING rewrote the file unchanged and the success
 # line below still printed, so a footer or a manifest whose wording drifted off these patterns
 # would keep advertising the PREVIOUS release to the person about to flash a board, with nothing
-# to say so. verify-release-artifacts.py checks both halves (the manifest versions and the
-# index.html footer), but only under --production --profile colonel-panic|all, i.e. only when
-# release.sh drives it; the ordinary build-and-push path documented in web/README.md runs no
-# verifier, and pages.yml deploys web/ without one either. The writer has to fail where it writes.
+# to say so. verify-release-artifacts.py checks both halves against the SOURCE version (the
+# manifest versions and the index.html footer), but only under --production --profile
+# colonel-panic|all, i.e. only when release.sh drives it. On the ordinary build-and-push path
+# documented in web/README.md, pages.yml runs --committed, which can only hold the footer, the
+# manifests and the images to each other. The writer has to fail where it writes.
 # Exactly one hit per file is the rule: each manifest carries a single "version", and index.html
 # has one footer span. Dying here matches the version-parse abort above rather than carrying on.
 expected = {

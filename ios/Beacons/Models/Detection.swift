@@ -377,6 +377,13 @@ struct Detection: Identifiable, Equatable {
     /// is not a wire key and not encoded.
     let loweredMac: String
 
+    /// What the mute and watch lists store for a row that carries an id (see `id`): the board's
+    /// dedup key for it, as a MAC-shaped string. nil for every row whose identity is its MAC.
+    /// STORED for the same reason as `loweredMac`; derived from `type` and `uasID`, so it is not a
+    /// wire key and not encoded. See `detectionIdKey` for the derivation and `isListed(in:)` for
+    /// the rule that reads it.
+    let idKey: String?
+
     var coordinate: CLLocationCoordinate2D? {
         guard let lat, let lon, !(lat == 0 && lon == 0) else { return nil }
         let c = CLLocationCoordinate2D(latitude: lat, longitude: lon)
@@ -416,7 +423,7 @@ struct Detection: Identifiable, Equatable {
     /// ignored), if any. Beats everything else: if you bothered to type "Jane's tag" you never
     /// want to read "Tracker" again. Resolved through the shared DeviceNames registry so a plain
     /// value-type Detection can carry it without every view threading the BLEManager down.
-    var customName: String? { DeviceNames.shared.label(for: mac) }
+    var customName: String? { DeviceNames.shared.label(for: self) }
 
     /// Best label we have: the user's own name, else advertised name, else UAS serial, else the
     /// manufacturer the device broadcast, else the device class.
@@ -504,6 +511,78 @@ struct Detection: Identifiable, Equatable {
     }
 }
 
+/// The board's dedup key for an id, in the shape the `ignore` and `watch` lists carry: FNV-1a (32
+/// bit) over the id's bytes, low byte first, then the id's first byte, then the tag byte 0xDD. The
+/// board applies its mute to this key, so a wrong byte here is a mute the app shows and the board
+/// never honors: BeaconsTests' MuteAndNearbyPolicyTests pins the two vectors the firmware host
+/// suite test_dedup_key.cpp pins.
+/// TWINS: acabDedupKey in firmware dedup_key.h (the owner of the derivation), detectionIdKey in
+/// the Android Models.kt.
+func detectionIdKey(_ id: String) -> String {
+    var h: UInt32 = 2_166_136_261
+    for byte in id.utf8 { h = (h ^ UInt32(byte)) &* 16_777_619 }
+    return String(format: "%02x:%02x:%02x:%02x:%02x:dd",
+                  h & 0xFF, (h >> 8) & 0xFF, (h >> 16) & 0xFF, h >> 24, id.utf8.first ?? 0)
+}
+
+/// A managed list (mute or watch) as the per-row tests read it. A typed pair rather than one set,
+/// because the two kinds of entry cover different rows and a bare set cannot say which is which.
+/// TWIN: ListEntries in the Android Models.kt.
+struct ListEntries: Equatable, ExpressibleByArrayLiteral {
+    /// The stored `mac` of each rule or star: a MAC, or an id key. A MAC covers every row heard
+    /// from that address, with an id or without; an id key covers the rows that carry that id.
+    var own: Set<String> = []
+    /// The address an id rule or an id star also sends to the board (IgnoredDevice.droneMac,
+    /// WatchedDevice.address). It covers only the rows at that address that carry NO id: the
+    /// device's own frames heard before its id, and the board's `t:8` row for a starred address.
+    /// Never a row with another id, or starring one body cam on a shared address would star every
+    /// cam on it, which is the failure the id rule exists to remove.
+    var addresses: Set<String> = []
+
+    init() {}
+    init(own: Set<String>, addresses: Set<String>) { self.own = own; self.addresses = addresses }
+    /// A literal is a list of plain entries.
+    init(arrayLiteral elements: String...) { own = Set(elements) }
+    var isEmpty: Bool { own.isEmpty && addresses.isEmpty }
+}
+
+/// THE IDENTITY RULE for the mute and watch lists. An entry is a lowercased MAC-shaped string: a
+/// MAC, or the id key of a row that carries an id. A row is on a list when its MAC or its id key
+/// is. A new mute or star stores `listKey`, so a drone stays muted across an address change and one
+/// body cam on a shared address is muted or starred without the others; a MAC entry (every entry
+/// stored before this rule) still covers every row heard from that address. An id rule's second,
+/// address entry reaches only rows with no id (ListEntries.addresses).
+/// TWINS: acabIgnoreListDrops in firmware dedup_key.h, isListedIn / matchesEntry / listKey on the
+/// Android Detection (Models.kt).
+extension Detection {
+    /// The entry a new mute or star of this row stores.
+    var listKey: String { idKey ?? loweredMac }
+
+    /// List form, for the per-row and per-packet tests: two set lookups at most, on strings stored
+    /// at decode.
+    func isListed(in entries: ListEntries) -> Bool {
+        if entries.own.contains(loweredMac) { return true }
+        if let idKey { return entries.own.contains(idKey) }
+        return entries.addresses.contains(loweredMac)
+    }
+
+    /// Is `address` an id rule's or id star's second entry for this row? Only for a row with no id.
+    func matchesAddressEntry(_ address: String?) -> Bool { idKey == nil && address == loweredMac }
+
+    /// Single-entry form of the same rule, for a rule's or star's own entry.
+    func matchesEntry(_ entry: String) -> Bool { entry == loweredMac || entry == idKey }
+
+    /// What this row's phone alerts are posted, withdrawn and rate-limited under (the notification
+    /// identifier and cooldown in DetectionNotifier, the haptic cooldown in BLEManager). A body cam
+    /// sent with its serial uses its id key, because its address may be shared: per address, one
+    /// cam's cooldown swallowed another's alert and muting one withdrew another's. Everything else
+    /// stays on the address. A drone does on purpose: its first frames at an address arrive before
+    /// its ID does, as a row keyed on that address, and under the id key the row that then carries
+    /// the ID would alert a second time for the same aircraft.
+    /// TWIN: Detection.alertKey in the Android Models.kt.
+    var alertKey: String { type == .axonBodyCam ? listKey : loweredMac }
+}
+
 // Hashable by id, so the log can use lazy value-based navigation (NavigationLink(value:) +
 // navigationDestination) instead of building a detail-view destination for every row.
 extension Detection: Hashable {
@@ -572,8 +651,13 @@ extension Detection: Codable {
         // Stored identity, computed exactly once (see `id`). Same rule as the old computed property:
         // drones key on UAS-ID (survives MAC rotation), body cams on the serial the board sent in
         // the same field, everything else on (type, MAC).
-        if dt == .drone || dt == .axonBodyCam, let u = uasID, !u.isEmpty { id = "\(dt.rawValue):\(u)" }
-        else                                                             { id = "\(dt.rawValue):\(mac)" }
+        if dt == .drone || dt == .axonBodyCam, let u = uasID, !u.isEmpty {
+            id = "\(dt.rawValue):\(u)"
+            idKey = detectionIdKey(u)   // the same rows, the same condition: see `idKey`
+        } else {
+            id = "\(dt.rawValue):\(mac)"
+            idKey = nil
+        }
         detail     = try? k.decodeIfPresent(String.self, forKey: .det)
         companyId  = try? k.decodeIfPresent(Int.self, forKey: .cid)
         wifiChannel = try? k.decodeIfPresent(Int.self, forKey: .ch)

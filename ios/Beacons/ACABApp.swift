@@ -25,9 +25,8 @@ struct ACABApp: App {
                     // Non-blocking: refresh the firmware manifest in the background so the
                     // Device screen can show the live "latest" and offer OTA when eligible.
                     manifest.refreshIfNeeded()
-                    // Freshen the known-ALPR map layer while it is enabled (the default;
-                    // a no-op for users who explicitly turned the layer off).
-                    alpr.refresh()
+                    // The known-ALPR map layer freshens itself: ALPRStore.init loads its cache
+                    // and then asks for the manifest when a check is due (ALPRStore.autoCheckDue).
                     #if DEBUG
                     // Launch with `-demo` in the scheme to load canned detections.
                     let args = ProcessInfo.processInfo.arguments

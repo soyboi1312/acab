@@ -121,7 +121,11 @@ import tech.acab.app.ble.AcabBleManager
 import tech.acab.app.ble.LOG_ACTIVE_SECTION_HEADER
 import tech.acab.app.ble.activeBoundary
 import tech.acab.app.ble.newestFirstEnvelope
+import tech.acab.app.ble.batchMuteMessage
+import tech.acab.app.ble.muteRuleFor
+import tech.acab.app.ble.watchEntries
 import tech.acab.app.model.Detection
+import tech.acab.app.model.ListEntries
 import tech.acab.app.model.DeviceNames
 import tech.acab.app.model.DeviceType
 import tech.acab.app.model.TimeBasis
@@ -386,7 +390,7 @@ internal fun filterLogRows(
     category: String?,
     scope: LogScope,
     newIds: Set<String>,
-    watchedMacs: Set<String> = emptySet(),
+    watchedMacs: ListEntries = ListEntries(),
     query: String = "",
     sort: LogSort = LogSort.Newest,
     index: LogSearchIndex = LogSearchIndex(),
@@ -692,9 +696,7 @@ fun LogScreen(
     // Evidence history keeps prior sightings even while an active mute suppresses Status/Map.
     val detections by ble.logDetections.collectAsState()
     val watchedList by ble.watched.collectAsState()
-    val watchedMacs = remember(watchedList) {
-        watchedList.mapTo(HashSet(watchedList.size)) { it.mac.lowercase() }
-    }
+    val watchedMacs = remember(watchedList) { watchEntries(watchedList) }
     val ignoredRules by ble.ignored.collectAsState()
     // A HERE mute can cross its boundary without changing the persisted rule. The active
     // projection is therefore an invalidation input for the row's current MUTED state.
@@ -1191,13 +1193,18 @@ fun LogScreen(
                 onIgnore = {
                     val toIgnore = detections.filter { it.id in selected }
                     val refused = ble.ignoreDevices(toIgnore)
-                    val requested = toIgnore.map { it.mac.lowercase() }.distinct().size
+                    // Per list entry, as ignoreDevices dedupes and refuses: cams on one address
+                    // are separate devices, and per address three of them read "1 device muted".
+                    val requested = toIgnore.mapTo(HashSet()) { it.listKey }.size
                     val muted = (requested - refused).coerceAtLeast(0)
-                    val message = if (refused == 0) {
-                        "$muted device${if (muted == 1) "" else "s"} muted. Existing history was kept."
-                    } else {
-                        "$muted muted; $refused couldn't be muted."
+                    // A body cam among the picks that is now muted by its serial: the board is
+                    // sent that key alone, so the toast carries the same caveat as the single
+                    // mute's sheet. iOS twin: DetectionsView.ignoreSelected.
+                    val rules = ble.ignored.value
+                    val bySerial = toIgnore.any {
+                        it.type == DeviceType.BODY_CAM && it.idKey != null && muteRuleFor(it, rules)?.mac == it.idKey
                     }
+                    val message = batchMuteMessage(muted, refused, bySerial)
                     Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
                     exitSelect()
                 },
@@ -1563,7 +1570,7 @@ private fun LogListRow(
     checked: Boolean,
     onRowClick: (Detection) -> Unit,
 ) {
-    val muted = remember(d.mac, muteRevision) { ble.isMutedForProjection(d.mac) }
+    val muted = remember(d.id, d.mac, muteRevision) { ble.isMutedForProjection(d) }
     val overline = remember(d.offline, muted, timeBasis) { logRowOverline(d.offline, muted, timeBasis) }
     PanelSegment(isFirst, isLast, highlighted) {
         DetectionRow(d, overline, selectMode, wide, checked, muted, isLast, onClick = { onRowClick(d) })

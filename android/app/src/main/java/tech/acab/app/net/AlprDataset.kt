@@ -42,6 +42,20 @@ internal fun trustedAlprRedirect(current: String, location: String): String? = r
     URL(URL(current), location).toString()
 }.getOrNull()?.takeIf(::isTrustedAlprUrl)
 
+/** How long the app waits, after a check that left the cache current, before it asks for the
+ *  manifest again BY ITSELF (process start, the layer switched on). A check that failed is not
+ *  held to this: it is tried again on the next start or enable. The dataset's version is a calendar day, so asking more often learns nothing, and
+ *  every request tells the host that this address opened the app. The settings row's "check for
+ *  updates" is the user asking and is not held to this. iOS twin: ALPRStore.autoCheckInterval,
+ *  the same day. */
+internal const val ALPR_AUTO_CHECK_MS = 24L * 60 * 60 * 1000
+
+/** True when the automatic path should make its manifest request: no dataset is loaded, no check
+ *  has ever left the cache current (AlprStore.markChecked), the last one that did is at least
+ *  [ALPR_AUTO_CHECK_MS] old, or the clock went backwards past it. iOS twin: ALPRStore.autoCheckDue(lastChecked:now:cacheLoaded:). */
+internal fun alprAutoCheckDue(lastCheckedMs: Long?, nowMs: Long, cacheLoaded: Boolean): Boolean =
+    !cacheLoaded || lastCheckedMs == null || nowMs - lastCheckedMs !in 0 until ALPR_AUTO_CHECK_MS
+
 /** Dataset freshness includes the content digest and parsed wire format, not only the display
  * date. ALP3 and ALP4 may be published on the same day; comparing only `updated` would strand an
  * installed ALP3 cache after the ALP4 manifest appears. */
@@ -177,8 +191,9 @@ internal const val ALPR_MANIFEST_MAX_CONTAINERS = 512
  * WHY. Android's org.json parses nested values by recursion with no depth limit. A manifest under
  * the 64 KB read cap that opens a few thousand arrays throws StackOverflowError, which is an
  * Error, not an Exception, so doFetch's catch let it escape and the default handler killed the
- * app. The layer is on by default and the manifest is fetched on every start, so a compromised
- * soyboi.tech could crash the app on every online launch (security review 2026-09-29).
+ * app. The layer is on by default and the manifest was then fetched on every start (now only when
+ * [alprAutoCheckDue] says a check is due), so a compromised soyboi.tech could crash the app on every online
+ * launch (security review 2026-09-29).
  *
  * WHY A COUNT AND NOT A DEPTH SCAN. Nesting depth can never exceed the number of opening
  * characters, so this bound holds whatever org.json accepts. A string-aware depth scan does not:
@@ -301,7 +316,7 @@ class AlprStore private constructor(context: Context) {
     private val _updated = MutableStateFlow(prefs.getString(KEY_VERSION, null))
     val updated: StateFlow<String?> = _updated.asStateFlow()
 
-    /** Epoch millis of the last COMPLETED manifest check (fresh download or confirmed-current),
+    /** Epoch millis of the last check that ended with the cache current (fresh download or confirmed-current),
      *  persisted so "checked 2h ago" survives relaunch. Null = never checked. */
     private val _lastChecked = MutableStateFlow(prefs.getLong(KEY_LAST_CHECKED, 0L).takeIf { it > 0L })
     val lastChecked: StateFlow<Long?> = _lastChecked.asStateFlow()
@@ -402,7 +417,7 @@ class AlprStore private constructor(context: Context) {
         }
     }
 
-    /** Disk load + network freshen, sequenced in ONE IO coroutine. Off the caller's thread:
+    /** Disk load + network freshen (when one is due, [alprAutoCheckDue]), sequenced in ONE IO coroutine. Off the caller's thread:
      *  this is called from composition / a chip tap, and the synchronous ~1 MB readBytes +
      *  238k-int parse was a guaranteed main-thread hitch (and StrictMode DiskReadViolation)
      *  right on the Map tab transition. Sequencing load before fetch under the one [fetchGate]
@@ -428,7 +443,12 @@ class AlprStore private constructor(context: Context) {
         scope.launch {
             try {
                 loadFromDisk(gen)
-                doFetch(gen)
+                // The automatic path: no manifest request for a day after a check that left the
+                // cache current (markChecked). A request or download that failed stamps nothing,
+                // so it is tried again on the next start or enable. refresh(), the settings
+                // row, goes straight to doFetch.
+                if (alprAutoCheckDue(_lastChecked.value, System.currentTimeMillis(),
+                        _nodes.value.isNotEmpty())) doFetch(gen)
             } finally {
                 finishFetchAndRestartIfNeeded()
             }
@@ -488,9 +508,6 @@ class AlprStore private constructor(context: Context) {
             val expectedCount = if (m.has("count") && !m.isNull("count")) {
                 parseAlprManifestCount(m.get("count")) ?: return
             } else null
-            // A valid manifest in hand = the freshness check completed; stamp it now so
-            // "checked 2h ago" stays honest even if the download below fails.
-            markChecked()
             // Already have this version loaded? Nothing to do.
             if (alprCacheIsCurrent(
                     updated,
@@ -503,6 +520,7 @@ class AlprStore private constructor(context: Context) {
                     _nodes.value.isNotEmpty(),
                 )) {
                 _updated.value = updated
+                markChecked()
                 outcome = RefreshOutcome.UP_TO_DATE
                 return
             }
@@ -538,6 +556,7 @@ class AlprStore private constructor(context: Context) {
                     _nodes.value = parsed.coords
                     _updated.value = updated
                 }
+                markChecked()
                 outcome = RefreshOutcome.UPDATED
             } finally {
                 _downloading.value = false
@@ -555,6 +574,10 @@ class AlprStore private constructor(context: Context) {
         }
     }
 
+    /** Stamp a check that ENDED WITH THE CACHE CURRENT: confirmed up to date, or downloaded and
+     *  published. Not at the manifest: [alprAutoCheckDue] reads this stamp, so a download that
+     *  failed after a good manifest would otherwise leave the older dataset in place with no
+     *  automatic retry for a day. iOS twin: ALPRStore.markChecked. */
     private fun markChecked() {
         val now = System.currentTimeMillis()
         prefs.edit().putLong(KEY_LAST_CHECKED, now).apply()

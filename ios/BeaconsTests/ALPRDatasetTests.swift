@@ -233,6 +233,24 @@ final class ALPRDatasetTests: XCTestCase {
             storedUpdated: "2026-08-10", storedSHA: new, loadedSHA: new, loadedFormat: "ALP4"))
     }
 
+    /// FAILS without the interval (every launch asked the host, twice): the "an hour ago" line.
+    /// TWIN: android AlprDatasetTest automaticManifestCheckIsAtMostDaily, the same vectors.
+    func testAutomaticManifestCheckIsAtMostDaily() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let hour: TimeInterval = 60 * 60
+        let day = ALPRStore.autoCheckInterval
+        func due(_ last: Date?, loaded: Bool = true) -> Bool {
+            ALPRStore.autoCheckDue(lastChecked: last, now: now, cacheLoaded: loaded)
+        }
+        XCTAssertFalse(due(now.addingTimeInterval(-hour)))
+        XCTAssertFalse(due(now.addingTimeInterval(-day + 1)))
+        XCTAssertTrue(due(now.addingTimeInterval(-day)))
+        XCTAssertTrue(due(nil))                                            // never checked
+        XCTAssertTrue(due(now.addingTimeInterval(-hour), loaded: false))   // nothing to show yet
+        XCTAssertTrue(due(now.addingTimeInterval(hour)))                   // clock went backwards
+        XCTAssertEqual(day, 24 * 60 * 60)
+    }
+
     func testManifestChannelsRequireTheirOwnWireFormat() {
         XCTAssertTrue(ALPRStore.channelFormatMatches(
             declaredFormat: "ALP4", expectedFormat: "ALP4",

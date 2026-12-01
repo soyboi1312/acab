@@ -184,7 +184,8 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: - Posting
 
-    /// Post for a detection if its category is on and the rate limits allow.
+    /// Post for a detection if its category is on, or it is `watched` and the watched category is
+    /// on (`alertCategory`), and the rate limits allow.
     ///
     /// NOT gated on the caller's first-sighting edge, deliberately. See the type comment.
     ///
@@ -195,26 +196,27 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// nothing (alertText), unlocked too, because iOS posts one text per alert and gives no
     /// separate locked version the way Android's public version does. The switch's subtitle says
     /// alerts drop their details; a quieter alert than the user expects is the safe side.
-    func notifyIfNeeded(_ d: Detection, redact: Bool) {
+    func notifyIfNeeded(_ d: Detection, watched: Bool, redact: Bool) {
         guard authorized,
               !d.isHistory,                       // an offline replay is not a live event
               d.type != .nearbyDevice,            // Desert rows are ambient, never an alert
-              Self.isEnabled(d.type)
+              let category = Self.alertCategory(for: d.type, watched: watched, isEnabled: Self.isEnabled)
         else { return }
 
         let now = Date()
-        if let last = lastNotifiedByMac[d.mac], now.timeIntervalSince(last) < Self.perDeviceCooldown {
+        let key = d.alertKey   // an address, or a serial body cam's id key: see Detection.alertKey
+        if let last = lastNotifiedByMac[key], now.timeIntervalSince(last) < Self.perDeviceCooldown {
             return
         }
         // Different-device burst floor. Suppressing here is safe now: the device is not marked, so
         // its next sighting is offered again rather than lost.
         guard now.timeIntervalSince(lastNotifiedAt) >= Self.globalMinGap else { return }
 
-        lastNotifiedByMac[d.mac] = now
+        lastNotifiedByMac[key] = now
         lastNotifiedAt = now
         pruneCooldowns(now)
 
-        let text = Self.alertText(for: d, redact: redact)
+        let text = Self.alertText(for: d, as: category, redact: redact)
         let content = UNMutableNotificationContent()
         content.title = text.title
         content.body = text.body
@@ -228,22 +230,40 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
         // project.yml AND the provisioning profile first, then set it here. Until then this
         // matches Android, which no longer uses CATEGORY_ALARM for the same reason.
 
-        // Per-MAC identifier so a repeat replaces rather than stacks.
-        let req = UNNotificationRequest(identifier: Self.alertIdentifier(d.mac),
+        // One identifier per alert key so a repeat replaces rather than stacks.
+        let req = UNNotificationRequest(identifier: Self.alertIdentifier(key),
                                         content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req) { err in
             if let err { print("[ACAB] notification post failed: \(err.localizedDescription)") }
         }
     }
 
+    /// The category an alert for a row of `type` goes out under, or nil for no alert. The row's
+    /// own category wins. A device on the watchlist whose own category is off still alerts, under
+    /// `.watched`, while that switch is on: the board synthesizes a watched row only when no
+    /// signature claimed the advert (docs/ble-protocol.md), so a starred tracker or body cam
+    /// arrives under its own type and the row type alone never says the user starred it. Gating on
+    /// the type meant "devices you watch" never fired for exactly those devices. Pure, so
+    /// AppReviewDataTests pins it.
+    /// TWIN: android DetectionNotifier.kt detectionAlertCategory, the same rule.
+    static func alertCategory(for type: DeviceType, watched: Bool,
+                              isEnabled: (DeviceType) -> Bool) -> DeviceType? {
+        if isEnabled(type) { return type }
+        if watched, isEnabled(.watched) { return .watched }
+        return nil
+    }
+
     /// An alert's title and body. Pure, so AppReviewDataTests pins it. With `redact` it names
-    /// nothing: "beacons" over redactedBody. Otherwise the title is the category in sentence case
+    /// nothing: "beacons" over redactedBody. Otherwise the title is the category the alert goes
+    /// out under (`titleType`, from alertCategory: the row's own, or `.watched` for a starred
+    /// device whose own category is off) in sentence case
     /// (inlineLabel through DeviceView.sentenceCaseRowTitle: "ALPR camera", "Body cam", "Drone"),
     /// the casing row titles use; `label` mixed Title Case and sentence case in one shade.
     /// TWIN: android DetectionNotifier.kt detectionAlertText, the same title AND body rule.
-    static func alertText(for d: Detection, redact: Bool) -> (title: String, body: String) {
+    static func alertText(for d: Detection, as titleType: DeviceType? = nil,
+                          redact: Bool) -> (title: String, body: String) {
         if redact { return ("beacons", redactedBody) }
-        let title = DeviceView.sentenceCaseRowTitle(d.type.inlineLabel)
+        let title = DeviceView.sentenceCaseRowTitle((titleType ?? d.type).inlineLabel)
         // The name is radio-controlled: any nearby device can broadcast newlines or bidi overrides
         // to spoof banner text, so it is stripped here (notification text only; rows render the
         // raw name). A name that strips to nothing reads as no name.
@@ -267,7 +287,8 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: - Withdrawal (Clear log, mute, unwatch)
 
-    /// Every detection notification's identifier starts with this (one per MAC, see notifyIfNeeded).
+    /// Every detection notification's identifier starts with this (one per alert key, see
+    /// alertIdentifier and Detection.alertKey).
     static let identifierPrefix = "acab.det."
 
     /// The detection-notification identifiers among `ids`. Scoped by prefix rather than removing
@@ -293,19 +314,20 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// The one identifier every alert for `mac` posts under, whatever its kind. Lowercased, so a
-    /// withdrawal from a managed list (stored lowercased) finds it whatever case the MAC arrived
-    /// in. TWIN: alertId in android DetectionNotifier.kt.
-    static func alertIdentifier(_ mac: String) -> String { identifierPrefix + mac.lowercased() }
+    /// The one identifier every alert for an alert key (Detection.alertKey: an address, or a serial
+    /// body cam's id key) posts under, whatever its kind. Lowercased, so a withdrawal from a managed
+    /// list (stored lowercased) finds it whatever case the MAC arrived in. TWIN: alertId in android
+    /// DetectionNotifier.kt.
+    static func alertIdentifier(_ key: String) -> String { identifierPrefix + key.lowercased() }
 
-    /// Withdraw the delivered alert, and any still pending, for each MAC, whatever its kind: muting
+    /// Withdraw the delivered alert, and any still pending, for each alert key, whatever its kind: muting
     /// a device (single or bulk) and un-watching it call this, so a device the user just silenced
     /// stops naming itself in Notification Center. By identifier, so nothing is enumerated. Not
     /// for sample data (the callers skip it there). TWIN: cancelPostedAlert in android
     /// DetectionNotifier.kt, the same scope.
-    func removeDetectionNotifications(forMacs macs: [String]) {
-        guard !macs.isEmpty else { return }
-        let ids = macs.map { Self.alertIdentifier($0) }
+    func removeDetectionNotifications(forKeys keys: [String]) {
+        guard !keys.isEmpty else { return }
+        let ids = keys.map { Self.alertIdentifier($0) }
         let center = UNUserNotificationCenter.current()
         center.removeDeliveredNotifications(withIdentifiers: ids)
         center.removePendingNotificationRequests(withIdentifiers: ids)

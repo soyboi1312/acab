@@ -41,6 +41,11 @@ static inline bool active() {
 static const char kMotorolaDetail[]   = "Motorola Solutions OUI";
 static const char kWatchGuardDetail[] = "WatchGuard Video OUI";
 
+bool policeOwnsDetection(const AcabDetection& d) {
+    return d.type == ACAB_AXON_BODYCAM &&
+           (!strcmp(d.detail, kMotorolaDetail) || !strcmp(d.detail, kWatchGuardDetail));
+}
+
 static bool prefixIn(const uint8_t mac[6], const uint8_t (*table)[3], size_t count) {
     for (size_t i = 0; i < count; i++)
         if (mac[0] == table[i][0] && mac[1] == table[i][1] && mac[2] == table[i][2]) return true;

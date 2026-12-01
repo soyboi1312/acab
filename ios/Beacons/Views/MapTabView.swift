@@ -3051,7 +3051,7 @@ struct MapTabView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("known ALPR cameras",
                                isOn: Binding(get: { alpr.enabled },
-                                             set: { alpr.setEnabled($0); if $0 { alpr.refresh() } }))
+                                             set: { alpr.setEnabled($0) }))
                             .font(ACABTheme.font(.body))
                         Text("draws community-mapped camera locations, on by default. the dataset is one offline download; no location, viewport, or detection data is attached, and the site host sees an ordinary web request. pins are mapped locations, not live detections.")
                             .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
@@ -3111,7 +3111,8 @@ struct MapTabView: View {
     }
 
     /// Status caption under the known-ALPR toggle: how many cameras we hold, the dataset's
-    /// publish date, and when the manifest was last checked. Same middle-dot separators as
+    /// publish date, and when a check last left the cache current (ALPRStore.markChecked; a
+    /// failed check does not move it). Same middle-dot separators as
     /// the rest of the map overlays.
     private var alprStatusLine: String {
         let checked = alpr.lastChecked.map { "checked \(checkedAgo($0))" } ?? "never checked"

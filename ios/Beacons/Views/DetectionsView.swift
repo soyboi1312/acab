@@ -1119,7 +1119,7 @@ struct DetectionsView: View {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .font(ACABTheme.font(.title3))
                         .foregroundStyle(selected ? ACABTheme.tint : ACABTheme.faint)
-                    DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d.mac))
+                    DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d))
                 }
             }
             .buttonStyle(.plain)
@@ -1129,7 +1129,7 @@ struct DetectionsView: View {
             // the bg2 text surface and gets a leading tint bar (a non-text mark) plus the
             // isSelected trait, its spoken form.
             Button { selectedDetail = d } label: {
-                DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d.mac))
+                DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d))
             }
             .buttonStyle(.plain)
             .overlay(alignment: .leading) {
@@ -1144,7 +1144,7 @@ struct DetectionsView: View {
             // DetectionDetailView for every row in the List, so fast-scrolling thousands of
             // rows spiked memory/CPU and crashed the app.
             NavigationLink(value: d) {
-                DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d.mac))
+                DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d))
             }
         }
     }
@@ -1321,13 +1321,16 @@ struct DetectionsView: View {
     private func ignoreSelected() {
         let picks = ble.logDetections.filter { selection.contains($0.id) }
         let refused = ble.ignoreDevices(picks)
-        let requested = Set(picks.map { $0.mac.lowercased() }).count
+        // Per list entry, as ignoreDevices dedupes and refuses: cams on one address are separate
+        // devices, and per address three of them read "1 device muted".
+        let requested = Set(picks.map(\.listKey)).count
         let muted = max(0, requested - refused)
+        // A body cam among the picks that is now muted by its serial: the board is sent that key
+        // alone, so the message carries the same caveat as the single mute's sheet.
+        let bySerial = picks.contains { $0.type == .axonBodyCam && $0.idKey != nil && ble.muteRule(for: $0)?.mac == $0.idKey }
         exportProblem = ExportProblem(
             title: refused == 0 ? "Devices muted" : "Some devices weren't muted",
-            message: refused == 0
-                ? "\(muted) device\(muted == 1 ? "" : "s") muted. Existing history was kept."
-                : "\(muted) muted; \(refused) couldn't be muted."
+            message: batchMuteMessage(muted: muted, refused: refused, bodyCamBySerial: bySerial)
         )
         exitSelect()
     }

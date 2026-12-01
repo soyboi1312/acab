@@ -66,7 +66,7 @@ an empty screen means nothing supported was recognized while the board was liste
 
 ## privacy
 
-there are no accounts, analytics, or third-party trackers, and nothing is uploaded automatically. detections stay on your board and phone unless you export or contribute them yourself. Mesh-Detect is the exception: it sends detections out as mesh alerts, and the default build posts them on the public channel that anyone on the mesh can read. your phone's location is attached only on a private channel, while the app is connected; the public build never sends it. the apps do go online to load map tiles, firmware files, and the optional mapped-camera dataset, but those requests never include your detections.
+there are no accounts, analytics, or third-party trackers, and nothing is uploaded automatically. detections stay on your board and phone unless you export or contribute them yourself. Mesh-Detect is the exception: it sends detections out as mesh alerts, and the default build posts them on the public channel that anyone on the mesh can read. your phone's location is attached only on a private channel, while the app is connected; from firmware 2.2.1 the public build never sends it (Mesh-Detect 2.2.0 and earlier also sent it on the public channel, so update an older board first). the apps do go online to load map tiles, firmware files, and the mapped-camera dataset (on by default; the map layers panel turns it off), but those requests never include your detections.
 
 if you allow location access, the phone geotags sightings and sends its position to the board over the encrypted link. offline records can keep that location. exports can include both where you were and the positions drones broadcast, so check an export before you share it.
 
@@ -158,7 +158,7 @@ the companion nRF firmware and the beacon's hardware design files are not in thi
 
 ## project status
 
-the source tree is at **2.2.3** for the ESP32 firmware and both apps. published releases can trail the source, so check the app's firmware update screen and the store listings for what is actually available.
+the source tree declares its own versions: the ESP32 firmware in `firmware/lib/acab_core/acab_version.h` (the beacon board overrides it in `firmware/platformio.ini`), the apps in `android/app/build.gradle.kts` and `ios/project.yml`. published releases can trail the source, so check the app's firmware update screen and the store listings for what is actually available.
 
 the detector, mesh path, apps, and update flows have all been tested on real hardware. field testing continues, especially for the capture candidates. the [OTA protocol](docs/ble-protocol.md#firmware-update-ota) documents the update order.
 

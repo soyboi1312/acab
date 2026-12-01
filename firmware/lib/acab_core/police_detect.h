@@ -40,4 +40,9 @@ bool policeClassifyBLE(const uint8_t mac[6], const uint8_t* adv, size_t advLen,
 bool policeClassifyWiFi(const uint8_t* frame, size_t len, int rssi,
                         AcabDetection* out);
 
+// True for a row this module emitted (either table). acabCategoryEnabled (category_gate.h) asks,
+// so the sub-toggle gates the alert as well as the classification: Desert mode forces the
+// classification, and the row's type alone cannot tell it from an Axon hit.
+bool policeOwnsDetection(const AcabDetection& d);
+
 #endif // ACAB_POLICE_DETECT_H

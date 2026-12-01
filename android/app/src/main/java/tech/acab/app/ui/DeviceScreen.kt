@@ -160,7 +160,8 @@ import tech.acab.app.ble.CombinedUpdateProgress
 import tech.acab.app.ble.DetectionNotifier
 import tech.acab.app.ble.boardFirmwareOutdated
 import tech.acab.app.ble.connectedBoardKind
-import tech.acab.app.ble.isBoardBackedMute
+import tech.acab.app.ble.boardMuteEntries
+import tech.acab.app.ble.starsOnBoard
 import tech.acab.app.ble.muteCoversPowerCues
 import tech.acab.app.ble.renderBoardCopy
 import tech.acab.app.ble.unrepresentedBoardRuleCount
@@ -1573,11 +1574,15 @@ internal fun DeviceScreen(
         else -> "BOTH OFF"
     }
     val ledKicker = if (lightsOut) "LIGHTS OUT" else "HEARTBEAT ON"
+    // The board's count is of entries, and a muted drone is two of them (boardMuteEntries).
+    val localBoardEntries = remember(ignored) { boardMuteEntries(ignored).size }
     val boardOnlyMuteCount = unrepresentedBoardRuleCount(
         boardCount = currentStatus?.ignoreCount ?: 0,
-        localBoardBackedCount = ignored.count(::isBoardBackedMute),
+        localBoardBackedCount = localBoardEntries,
     )
-    val boardWatchCopy = currentStatus?.watchCount?.let { "$it ON BOARD" } ?: "BOARD N/A"
+    // In stars, not board entries: an id star is two entries (starsOnBoard).
+    val boardStarCount = currentStatus?.watchCount?.let { starsOnBoard(it, watched) }
+    val boardWatchCopy = boardStarCount?.let { "$it ON BOARD" } ?: "BOARD N/A"
     val managedKicker = buildString {
         append("${watched.size} WATCHED · $boardWatchCopy · ${ignored.size} MUTED")
         if (boardOnlyMuteCount > 0) append(" · $boardOnlyMuteCount BOARD ONLY")
@@ -2252,7 +2257,7 @@ internal fun DeviceScreen(
         if (watched.isNotEmpty()) {
             WatchedCard(
                 watched = watched,
-                boardCount = currentStatus?.watchCount,
+                boardCount = boardStarCount,
                 onUnwatch = { ble.unwatch(it) },
                 onRename = { mac, label -> ble.renameWatched(mac, label) },
             )
@@ -3844,8 +3849,9 @@ private fun IgnoredCard(
                     Text(managedDeviceName(dev.label),
                         color = Acab.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     // An identifier: the instrument face (R16) at the line's own size, as iOS
-                    // sets the managed MAC (a monospaced-design site, which resolves to it).
-                    Text(dev.mac.uppercase(), color = Acab.faint, fontSize = 11.sp, fontFamily = JetBrainsMono)
+                    // sets the managed MAC (a monospaced-design site, which resolves to it). An
+                    // id rule shows the address its row had rather than its id key.
+                    Text((dev.address ?: dev.droneMac ?: dev.mac).uppercase(), color = Acab.faint, fontSize = 11.sp, fontFamily = JetBrainsMono)
                     Text(dev.scopeLabel.uppercase(), color = Acab.faint, fontSize = 9.sp,
                         letterSpacing = 0.4.sp)
                 }
@@ -3938,7 +3944,8 @@ private fun WatchedCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(managedDeviceName(dev.label),
                         color = Acab.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                    Text(dev.mac.uppercase(), color = Acab.faint, fontSize = 11.sp, fontFamily = JetBrainsMono)
+                    // An id star shows the address the row had rather than its id key.
+                    Text((dev.address ?: dev.mac).uppercase(), color = Acab.faint, fontSize = 11.sp, fontFamily = JetBrainsMono)
                 }
                 Spacer(Modifier.size(8.dp))
                 // pencil rides in an explicit >=28dp box so the rename target is hittable

@@ -94,8 +94,10 @@ class ManagedListDurabilityTest {
             ignored = listOf(rule),
             watched = emptyList(),
         )
-        assertFalse(managedIndexSaysMuted(watchedGeneration, mac) { true })
-        assertTrue(managedIndexSaysMuted(ignoredGeneration, mac) { it == rule })
+        val json = """{"t":1,"s":0,"meth":1,"c":90,"mac":"$mac","rssi":-60,"n":1}"""
+        val row = tech.acab.app.model.Detection.fromWireJson(json, org.json.JSONObject(json))
+        assertFalse(managedIndexSaysMuted(watchedGeneration, row) { true })
+        assertTrue(managedIndexSaysMuted(ignoredGeneration, row) { it == rule })
     }
 
 

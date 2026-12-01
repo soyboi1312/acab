@@ -306,9 +306,10 @@ bool flockClassifyBLE(const uint8_t mac[6], const uint8_t* adv, size_t advLen,
             if (f.mfgId == FLOCK_MFG_IDS[i]) {
                 acabInit(out, ACAB_FLOCK_CAMERA, SRC_BLE, mac, (int16_t)rssi);
                 out->method = M_MFG_ID;
-                // 0x09C8 is a SHARED-silicon company ID (registered to XUNTONG, seen on Flock
-                // BT beacons but not exclusive to them) AND unverified against the current SIG
-                // registry. Held below 50 so both apps draw their weak-match "verify this"
+                // 0x09C8 is a SHARED-silicon company ID: registered to XUNTONG (re-checked
+                // against the SIG list 2026-11-30) and seen on Flock BT beacons. Whether other
+                // gear transmits it is not shown by any registry or capture yet.
+                // Held below 50 so both apps draw their weak-match "verify this"
                 // treatment: a bare hit is a hint, not an assertion, and other XUNTONG-module
                 // gear would otherwise false-positive as a mid-confidence ALPR camera.
                 out->confidence = 45;

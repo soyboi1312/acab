@@ -28,6 +28,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # Before anything is uploaded: refuse to publish a web/ that disagrees with itself (a
+      # manifest naming the wrong parts or offsets, an image whose esp_app_desc is not its
+      # manifest's version or its filename's product, a footer the manifests do not match).
+      # Standard library only, so the runner's own python3 is enough.
+      - name: Verify the committed flasher images
+        run: python3 firmware/tools/verify-release-artifacts.py --committed
       - uses: actions/configure-pages@v5
         with:
           enablement: true   # turn on Pages (Actions source) automatically

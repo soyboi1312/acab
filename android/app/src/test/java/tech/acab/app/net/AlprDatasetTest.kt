@@ -103,6 +103,21 @@ class AlprDatasetTest {
         assertNull(trustedAlprRedirect(current, "//soyboi.tech.evil.example/alpr-v3.bin"))
     }
 
+    /** FAILS without the interval (every start asked the host): the "an hour ago" line. Same
+     *  vectors as iOS ALPRDatasetTests testAutomaticManifestCheckIsAtMostDaily. */
+    @Test
+    fun automaticManifestCheckIsAtMostDaily() {
+        val now = 1_800_000_000_000L
+        val hour = 60L * 60 * 1000
+        assertFalse(alprAutoCheckDue(now - hour, now, cacheLoaded = true))
+        assertFalse(alprAutoCheckDue(now - ALPR_AUTO_CHECK_MS + 1, now, cacheLoaded = true))
+        assertTrue(alprAutoCheckDue(now - ALPR_AUTO_CHECK_MS, now, cacheLoaded = true))
+        assertTrue(alprAutoCheckDue(null, now, cacheLoaded = true))            // never checked
+        assertTrue(alprAutoCheckDue(now - hour, now, cacheLoaded = false))    // nothing to show yet
+        assertTrue(alprAutoCheckDue(now + hour, now, cacheLoaded = true))     // clock went backwards
+        assertEquals(24L * 60 * 60 * 1000, ALPR_AUTO_CHECK_MS)
+    }
+
     @Test
     fun testCacheFreshnessRequiresDigestAndParsedFormatAsWellAsDisplayDate() {
         assertTrue(alprCacheIsCurrent(

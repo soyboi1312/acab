@@ -371,9 +371,7 @@ struct DetectionDetailView: View {
                                        allowNonDroneWireFallback: d.isHistory || ble.demoMode
                                            || liveWireObserverFixIsCurrent(gpsAgeSec: d.gpsAgeSec))
     }
-    private var muteRule: IgnoredDevice? {
-        ble.ignored.first { $0.mac == d.mac.lowercased() }
-    }
+    private var muteRule: IgnoredDevice? { ble.muteRule(for: d) }
     private var canAcquireFreshLocation: Bool {
         ble.connectionState == .connected || ble.demoMode
     }
@@ -487,7 +485,7 @@ struct DetectionDetailView: View {
         .alert("Watchlist full", isPresented: $ble.watchlistFull) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("You can watch up to 256 devices at once. Stop watching one before adding another.")
+            Text("The watchlist holds up to 256 entries, and a drone or a body cam with a serial number takes two. Stop watching one before adding another.")
         }
     }
 
@@ -905,7 +903,7 @@ struct DetectionDetailView: View {
     }
 
     private var starRow: some View {
-        let on = ble.isWatched(d.mac)
+        let on = ble.isWatched(d)
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
@@ -1548,8 +1546,10 @@ struct DetectionDetailView: View {
     /// always show the ConfirmIt panel that hosts starRow. Android already funnelled both sites
     /// through one closure; this brings iOS to parity.
     private func toggleWatch() {
-        if ble.isWatched(d.mac) { ble.unwatch(d.mac); return }
-        if d.addressIsRandomized { confirmRandomWatch = true; return }   // ask first, mirror Android
+        if ble.isWatched(d) { ble.unwatch(d); return }
+        // ask first, mirror Android. Not for a row starred by its id: that star does not depend on
+        // the address, so the warning would be false.
+        if d.idKey == nil, d.addressIsRandomized { confirmRandomWatch = true; return }
         ble.watchDevice(d)
     }
 
@@ -1574,12 +1574,13 @@ struct DetectionDetailView: View {
         }
     }
 
-    /// Star / un-star this exact MAC. Watching and ignoring are exclusive, so starring a
+    /// Star / un-star this device (its MAC, or its id when the row carries one; see
+    /// Detection.listKey). Watching and ignoring are exclusive, so starring a
     /// currently-ignored device silently un-mutes it (handled in BLEManager.watchDevice). The
     /// rotating-address confirm hangs off the List (see body), so it presents from either entry
     /// point.
     private var watchButton: some View {
-        let on = ble.isWatched(d.mac)
+        let on = ble.isWatched(d)
         return Button {
             toggleWatch()
         } label: {
@@ -1600,7 +1601,7 @@ struct DetectionDetailView: View {
     private var ignoreButton: some View {
         let muted = muteRule != nil
         return Button {
-            if muted { ble.unignore(d.mac) } else { showMuteOptions = true }
+            if muted { ble.unignore(d) } else { showMuteOptions = true }
         } label: {
             actionLabel(muted ? "Unmute" : "Mute…", systemImage: muted ? "bell.slash.fill" : "bell.slash",
                         on: muted)
@@ -1697,9 +1698,17 @@ struct DetectionDetailView: View {
     }
 
     private var muteExplanation: String {
-        let base = "Existing log history is kept. Permanent mutes silence the app and beacon. Timed and place mutes are enforced by this phone, so the beacon can still sound."
-        guard d.addressIsRandomized else { return base }
-        return base + " This device uses a rotating address, so the mute may stop matching after the address changes."
+        var text = "Existing log history is kept. Permanent mutes silence the app and beacon. Timed and place mutes are enforced by this phone, so the beacon can still sound."
+        // Both caveats are about the entry this mute will write, not about the row: see
+        // muteEntryCaveats. TWIN: android DetailScreen.kt ScopedMuteDialog, identical strings.
+        let caveats = muteEntryCaveats(for: d, replacing: muteRule)
+        if caveats.boardNeedsUpdate {
+            text += " A beacon on firmware 2.2.4 or older can't mute a body cam by its serial number, so it keeps sounding for this one until you update it."
+        }
+        if caveats.addressRotates {
+            text += " This device uses a rotating address, so the mute may stop matching after the address changes."
+        }
+        return text
     }
 
     /// A refused mute names the guard that refused it (BLEManager.muteRefusal, ignoreDevice's
