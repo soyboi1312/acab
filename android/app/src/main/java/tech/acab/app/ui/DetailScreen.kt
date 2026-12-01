@@ -185,7 +185,10 @@ fun DetailScreen(
     // from the feed; "seen N×" and friends keep updating while the screen is open.
     // The id is hoisted once so the ~3 Hz scan below compares against a local rather than
     // re-reading detection.id each pass.
-    val detections by ble.detections.collectAsState()
+    // The LOG feed, not the active one: a muted row leaves the active feed, and the dossier then
+    // fell back to the tap-time copy and edited its mute with the address it had at the tap
+    // (a drone's droneMac). iOS reads the store (BLEManager.detection(for:)), which keeps it too.
+    val detections by ble.logDetections.collectAsState()
     val targetId = remember(detection) { detection.id }
     val d = detections.firstOrNull { it.id == targetId } ?: detection
     // Closest pins and tracker crumbs live in side maps and can change while the immutable row is
