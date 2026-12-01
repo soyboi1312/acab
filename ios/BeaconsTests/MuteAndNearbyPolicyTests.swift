@@ -386,8 +386,13 @@ final class MuteAndNearbyPolicyTests: XCTestCase {
         XCTAssertFalse(rule.covers(other)); XCTAssertFalse(rule.covers(idless))
         XCTAssertEqual(rule.reach, EntryReach(own: "14:0a:ba:5b:58:dd", idlessAddress: nil, madeAt: "c2:10:20:30:40:50"))
         // A star on the address's own row overlaps it; a star on the other cam does not.
-        XCTAssertTrue(entriesOverlap(new: watchSeed(for: idless).reach, existing: rule.reach, keysAtNewEntry: []))
-        XCTAssertFalse(entriesOverlap(new: watchSeed(for: other).reach, existing: rule.reach, keysAtNewEntry: []))
+        XCTAssertTrue(entriesOverlap(watchSeed(for: idless).reach, rule.reach))
+        XCTAssertFalse(entriesOverlap(watchSeed(for: other).reach, rule.reach))
+        // Two clauses the model test cannot see lost, because an edit asks its tapped row too: the
+        // same entry, and a MAC rule on the address an id star was made at.
+        XCTAssertTrue(entriesOverlap(EntryReach(own: "k", idlessAddress: nil, madeAt: nil),
+                                     EntryReach(own: "k", idlessAddress: nil, madeAt: nil)))
+        XCTAssertTrue(entriesOverlap(watchSeed(for: cam).reach, muteRuleSeed(for: idless, replacing: nil).reach))
         // A drone's rule keeps its address where the board is sent it, and needs no second field.
         let drone = try wireRow(type: 4, mac: "60:60:1f:11:22:33", id: "1581F5FKD229C00A1234")
         XCTAssertNil(muteRuleSeed(for: drone, replacing: nil).address)

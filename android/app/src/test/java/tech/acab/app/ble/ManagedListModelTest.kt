@@ -18,18 +18,20 @@ import tech.acab.app.model.Detection
  * [listsAfterUnmute], [listsAfterUnstar]) over a small world and asserts three invariants after
  * every step:
  *   I1  no row is both starred and muted on the phone;
- *   I2  no row the phone shows starred and unmuted is one the board would drop (its address or its
- *       id key on the `ignore` list the board is sent);
+ *   I2  no starred row is one the board would drop (its address or its id key on the `ignore` list
+ *       the board is sent). A star outranks a mute on the phone, so a row that is I1 still reads as
+ *       starred and unmuted there. Leaving those out once hid an edit that made a timed rule
+ *       permanent and so started the board dropping a starred drone;
  *   I3  the lists the board is sent never exceed 256 entries, and their sizes are the counts the
  *       app compares with the board's `ign` and `wat`.
  *
  * THE ONE LIMIT, modelled rather than hidden. The lists are static and a device moves. The world
  * has a `move` step (the drone is heard from its other address) and no edit happens on a move, so
- * a move can put a starred drone on an address a MAC rule already mutes. No list edit can prevent
- * that; the star then wins on the phone ([activeProjectionIncludes]) while the board still drops
- * that address. So the assertions are: with no move in the sequence, I1 and I2 always hold; with
+ * a move can put a starred drone on an address the board is already told to drop (a MAC rule's, or
+ * another drone rule's address). No list edit can prevent that; the star then wins on the phone
+ * ([activeProjectionIncludes]) while the board still drops that address. So the assertions are: with no move in the sequence, I1 and I2 always hold; with
  * moves, an edit never ADDS a violation; and the residual itself is pinned by its own test.
- * TWIN: iOS ManagedListModelTests, the same world and the same two pinned numbers.
+ * TWIN: iOS ManagedListModelTests, the same world and the same pinned numbers.
  */
 class ManagedListModelTest {
 
@@ -47,8 +49,8 @@ class ManagedListModelTest {
     }
 
     /** Rows that never move: the shared address with no id (what the board sends for it with the
-     *  detector and desert mode off, or before a serial is heard), two cams on it, the drone's frames heard before
-     *  its ID at each of its addresses, one aircraft seen under two ids on one address, and a
+     *  detector and desert mode off, or before a serial is heard), two cams on it, the drone's
+     *  frames heard before its ID at each of its addresses, one aircraft seen under two ids on one address, and a
      *  second id heard at the drone's other address. That last row is what the moving drone lands
      *  beside: muting it sends that address to the board, with the starred drone now on it. */
     private val fixedRows: List<Detection> = listOf(
@@ -64,9 +66,6 @@ class ManagedListModelTest {
     private data class World(val lists: ManagedLists = ManagedLists(), val droneMoved: Boolean = false)
 
     private fun World.rows(): List<Detection> = fixedRows + if (droneMoved) droneAtB else droneAtA
-    /** What the store tells an edit: the id keys of the rows now at an address. */
-    private fun World.keysAt(address: String): Set<String> =
-        rows().filter { it.mac.lowercase() == address }.mapNotNullTo(HashSet()) { it.idKey }
     private fun World.signature(): String {
         val i = lists.ignored.map { "${it.mac}|${it.droneMac ?: ""}|${it.address ?: ""}|${if (it.expiresAt == null) "p" else "t"}" }.sorted()
         val w = lists.watched.map { "${it.mac}|${it.address ?: ""}" }.sorted()
@@ -79,15 +78,14 @@ class ManagedListModelTest {
     private val cap = 256
 
     /** One edit on one row, through the production functions. A refused edit changes nothing.
-     *  [storeKnowsKeys] false: the store has lost its rows, so the edit is given no keys and the
-     *  overlap rule has only the entries to go on. */
-    private fun apply(edit: Edit, d: Detection, world: World, storeKnowsKeys: Boolean = true): World {
-        val keys = if (storeKnowsKeys) world.keysAt(d.mac.lowercase()) else emptySet()
+     *  [storeHasRows] false: the store has lost its rows, so the rule has only the entries and the tapped row. */
+    private fun apply(edit: Edit, d: Detection, world: World, storeHasRows: Boolean = true): World {
+        val rows = if (storeHasRows) world.rows() else emptyList()
         val lists = when (edit) {
-            Edit.STAR -> (listsAfterStar(world.lists, d, keys, cap) as? ListEdit.Applied)?.lists
+            Edit.STAR -> (listsAfterStar(world.lists, d, rows, cap) as? ListEdit.Applied)?.lists
             Edit.UNSTAR -> listsAfterUnstar(world.lists, d)
-            Edit.MUTE_PERMANENT -> (listsAfterMute(world.lists, d, keys, cap) as? ListEdit.Applied)?.lists
-            Edit.MUTE_TIMED -> (listsAfterMute(world.lists, d, keys, cap, expiresAt = later) as? ListEdit.Applied)?.lists
+            Edit.MUTE_PERMANENT -> (listsAfterMute(world.lists, d, rows, cap) as? ListEdit.Applied)?.lists
+            Edit.MUTE_TIMED -> (listsAfterMute(world.lists, d, rows, cap, expiresAt = later) as? ListEdit.Applied)?.lists
             Edit.UNMUTE -> listsAfterUnmute(world.lists, d)
         }
         return world.copy(lists = lists ?: world.lists)
@@ -108,7 +106,7 @@ class ManagedListModelTest {
             val name = d.id + "@" + d.mac.lowercase()
             if (starred && isMuted) out.add(Violation(name, "I1 starred and muted"))
             val boardDrops = d.mac.lowercase() in boardIgnore || (d.idKey != null && d.idKey in boardIgnore)
-            if (starred && !isMuted && boardDrops) out.add(Violation(name, "I2 starred, and dropped by the board"))
+            if (starred && boardDrops) out.add(Violation(name, "I2 starred, and dropped by the board"))
         }
         return out
     }
@@ -143,7 +141,7 @@ class ManagedListModelTest {
      *  move has happened on the way are the same, so each distinct world is expanded once per level.
      *  Returns how many distinct worlds and how many steps were checked. */
     private fun explore(
-        start: World, depth: Int, moves: Boolean = true, storeKnowsKeys: Boolean = true,
+        start: World, depth: Int, moves: Boolean = true, storeHasRows: Boolean = true,
     ): Pair<Int, Int> {
         var level = mapOf(start.signature() + "#false" to Reached(start, false, "start"))
         val seen = hashSetOf(start.signature())
@@ -161,7 +159,7 @@ class ManagedListModelTest {
                 }
                 for (d in here.world.rows()) {
                     for (edit in Edit.values()) {
-                        val after = apply(edit, d, here.world, storeKnowsKeys)
+                        val after = apply(edit, d, here.world, storeHasRows)
                         val trail = here.trail + " > $edit ${d.id}@${d.mac.lowercase()}"
                         steps++
                         val found = violations(after)
@@ -178,29 +176,37 @@ class ManagedListModelTest {
         return seen.size to steps
     }
 
-    /** All sequences of up to three steps from empty lists, the store knowing every row. FAILS if
-     *  the overlap rule ([entriesOverlap]) stops removing what a new entry overlaps (reverting it
-     *  to "the same entry" fails this within two steps), or if an edit stops being given the id
-     *  keys heard at an address it claims: without the keys for a drone rule's address, "star the
-     *  drone, move, mute the other id at the new address" leaves the starred drone on the board's
-     *  ignore list. It does NOT see one address clause being lost: here the store names every id at
-     *  an address, so the keys catch what the lost clause would have. The run below, with no
-     *  store, is what pins those clauses. The two numbers are pinned so a change to the world or
-     *  the edits is seen, and they are the iOS twin's numbers: the two apps explore one world. */
+    /** All sequences of up to three steps from empty lists, the store holding every row. FAILS if an
+     *  edit stops asking the stored rows (the second half of starAndMuteClash), or asks only which
+     *  rows the rule mutes and not which the board would drop ([IgnoredDevice.reaches]). It does NOT
+     *  see a clause of [entriesOverlap] being lost: here the rows catch what the clause would have.
+     *  The run below, with no store, is for those. The two numbers are pinned so a change to the
+     *  world or the edits is seen, and they are the iOS twin's: the two apps explore one world. */
     @Test fun everySequenceOfThreeEdits_keepsThePhoneAndTheBoardInAgreement() {
         val (worlds, steps) = explore(World(), depth = 3)
         assertEquals("distinct worlds reached", 2_936, worlds)
         assertEquals("steps checked", 23_154, steps)
     }
 
-    /** The same edits with NO store to ask and no move: the rule has only the entries. FAILS if it
-     *  loses the clause that reads where an id entry was made (a MAC star on an address and a cam
-     *  muted by serial there), or either clause on an address entry. This is the fallback an edit
+    /** The same edits with NO store to ask and no move: the rule has the entries and the tapped row.
+     *  FAILS if [entriesOverlap] loses its star-on-the-address-a-rule-was-made-at clause or its
+     *  same-address clause. Its other two are caught by the tapped row here, so MuteIdentityTest
+     *  pins them directly (aBodyCamRule_keepsItsAddressOnThePhoneOnly). This is the fallback an edit
      *  runs on when the Log was cleared or the row was evicted. Same numbers as the iOS twin. */
     @Test fun theEntriesAlone_keepTheListsApartWhenNothingMoves() {
-        val (worlds, steps) = explore(World(), depth = 3, moves = false, storeKnowsKeys = false)
+        val (worlds, steps) = explore(World(), depth = 3, moves = false, storeHasRows = false)
         assertEquals("distinct worlds reached", 2_476, worlds)
         assertEquals("steps checked", 20_900, steps)
+    }
+
+    /** From a list the released app could have stored: one MAC star, on the drone's other address.
+     *  FAILS if an edit asks only which rows are at the TAPPED row's address: "mute the drone for a
+     *  time, it moves onto the star, make that mute permanent through the id-less row at its old
+     *  address" then starts the board dropping the starred drone. Same numbers as the iOS twin. */
+    @Test fun aStarTheDroneMovesOnto_isSeenByEveryLaterMute() {
+        val (worlds, steps) = explore(World(ManagedLists(watched = listOf(watchSeed(fixedRows[4])))), depth = 3)
+        assertEquals("distinct worlds reached", 2_678, worlds)
+        assertEquals("steps checked", 21_777, steps)
     }
 
     /** I3 where it can bite: both lists two entries short of the board's 256. */
@@ -234,15 +240,18 @@ class ManagedListModelTest {
      *  the id-less row at the drone's other address is muted permanently, the drone is starred
      *  where it is, and then the drone is heard from that other address. No edit happened on the
      *  move. The lists now cover the drone twice; the star wins on the phone, and the board still
-     *  drops everything from the muted address. Any edit on the drone's row that changes the lists
-     *  clears it; Watch changes nothing there, because the row is already starred. */
+     *  drops everything from the muted address. Here, where one entry mutes the address, any edit
+     *  on the drone's row that changes the lists clears it; with a second drone's rule holding the
+     *  same address, Unmute removes only the rules that cover this row. Watch changes nothing: the
+     *  row is already starred. */
     @Test fun aDeviceThatMovesOntoAMutedAddress_isTheKnownLimit() {
         var world = World()
         world = apply(Edit.MUTE_PERMANENT, fixedRows[4], world)   // the id-less row at droneB
         world = apply(Edit.STAR, droneAtA, world)
         assertTrue("nothing overlaps while the drone is elsewhere", violations(world).isEmpty())
         world = world.copy(droneMoved = true)
-        assertEquals(listOf("I1 starred and muted"), violations(world).map { it.kind })
+        assertEquals(setOf("I1 starred and muted", "I2 starred, and dropped by the board"),
+            violations(world).map { it.kind }.toSet())
         val stars = watchEntries(world.lists.watched)
         val muted = activeMuteEntries(world.lists.ignored) { true }
         assertTrue("the star wins on the phone", activeProjectionIncludes(droneAtB, stars, muted))
@@ -262,11 +271,9 @@ class ManagedListModelTest {
         }
     }
 
-    /** A drone rule sends its address to the board, which then drops EVERY row from it. So the
-     *  rule must be given the ids now heard there: the starred drone has moved onto the address of
-     *  the id being muted, and its star was made elsewhere, so no entry names this address.
-     *  FAILS if a new drone rule's address stops fetching the keys heard at it: the star stays, and
-     *  the phone shows the drone starred while the board's ignore list drops it. */
+    /** A drone rule sends its address to the board, which then drops EVERY row from it, the starred
+     *  drone that has moved onto it included. Its star was made elsewhere, so no entry names this
+     *  address and only the stored row does. FAILS if [IgnoredDevice.reaches] narrows to covers. */
     @Test fun mutingAnIdAtAnAddress_removesTheStarOfAnotherIdNowThere() {
         var world = World()
         world = apply(Edit.STAR, droneAtA, world)
@@ -277,9 +284,21 @@ class ManagedListModelTest {
         assertTrue(violations(world).isEmpty())
     }
 
-    /** The same sequence when the phone HAS heard the drone at the new address before the mute:
-     *  the store names the drone's id at that address, the overlap rule is given it, and the star
-     *  goes. FAILS if the edits stop passing the keys heard at the address. */
+    /** The tapped row can be gone from the store: a dossier stays open over a cleared Log. The edit has
+     *  that row in hand, so it is asked as well. FAILS if only the stored rows are: the timed rule on
+     *  the address becomes permanent, the star stays, and the board drops the row just muted. */
+    @Test fun aMuteAsksTheTappedRow_whenTheStoreNoLongerHasIt() {
+        var world = World()
+        world = apply(Edit.MUTE_TIMED, fixedRows[4], world)   // the id-less row at droneB
+        world = apply(Edit.STAR, droneAtA, world)
+        world = world.copy(droneMoved = true)
+        world = apply(Edit.MUTE_PERMANENT, droneAtB, world, storeHasRows = false)
+        assertTrue(world.lists.watched.isEmpty())
+        assertTrue(violations(world).isEmpty())
+    }
+
+    /** A drone starred elsewhere, heard at an address muted by its id-less row: a MAC rule, which
+     *  covers the drone now there. FAILS if the edits stop asking the stored rows. */
     @Test fun mutingAnAddressTheStarredDroneHasMovedTo_removesTheStar() {
         var world = World()
         world = apply(Edit.STAR, droneAtA, world)

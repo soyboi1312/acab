@@ -243,8 +243,12 @@ class MuteIdentityTest {
         assertFalse(rule.covers(other)); assertFalse(rule.covers(idless))
         assertEquals(EntryReach("14:0a:ba:5b:58:dd", null, "c2:10:20:30:40:50"), rule.reach)
         // A star on the address's own row overlaps it; a star on the other cam does not.
-        assertTrue(entriesOverlap(watchSeed(idless).reach, rule.reach, emptySet()))
-        assertFalse(entriesOverlap(watchSeed(other).reach, rule.reach, emptySet()))
+        assertTrue(entriesOverlap(watchSeed(idless).reach, rule.reach))
+        assertFalse(entriesOverlap(watchSeed(other).reach, rule.reach))
+        // Two clauses the model test cannot see lost, because an edit asks its tapped row too: the
+        // same entry, and a MAC rule on the address an id star was made at.
+        assertTrue(entriesOverlap(EntryReach("k", null, null), EntryReach("k", null, null)))
+        assertTrue(entriesOverlap(watchSeed(cam).reach, muteRuleSeed(idless, null).reach))
         // A drone's rule keeps its address where the board is sent it, and needs no second field.
         assertNull(muteRuleSeed(wireRow(4, "60:60:1f:11:22:33", "1581F5FKD229C00A1234"), null).address)
     }

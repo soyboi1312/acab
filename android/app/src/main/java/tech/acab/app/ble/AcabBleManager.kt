@@ -1756,6 +1756,11 @@ data class IgnoredDevice(
      *  [Detection.isListedIn]. TWIN: IgnoredDevice.covers in BLEManager.swift. */
     fun covers(d: Detection): Boolean = d.matchesEntry(mac) || d.matchesAddressEntry(droneMac)
 
+    /** Does this rule mute the row, or would the entries it sends make the board drop it? Wider
+     *  than [covers] by one case: the board drops EVERY row from a drone rule's [droneMac], one
+     *  that carries another id included. TWIN: IgnoredDevice.reaches in BLEManager.swift. */
+    fun reaches(d: Detection): Boolean = covers(d) || d.mac.equals(droneMac, ignoreCase = true)
+
     val isPlaceRule: Boolean get() = latitude != null || longitude != null
 
     val scopeLabel: String get() = when {
@@ -2320,7 +2325,8 @@ internal data class ManagedLists(
  *  or an id key. [idlessAddress]: the address entry that covers rows with no id there and is sent
  *  to the board (a star's address, a drone rule's droneMac). [madeAt]: the address an id entry was
  *  made at, which is that same address for a star and a drone rule, and the phone-side address of
- *  a body cam's rule. */
+ *  a body cam's rule. (One id text sent by a drone AND a body cam gives a rule both; the body cam's
+ *  is read here, and the drone's address is left to the stored rows.) */
 internal data class EntryReach(val own: String, val idlessAddress: String?, val madeAt: String?)
 
 internal val WatchedDevice.reach: EntryReach get() = EntryReach(mac, address, address)
@@ -2339,31 +2345,23 @@ internal val IgnoredDevice.reach: EntryReach get() = EntryReach(mac, droneMac, a
  *      on the board's ignore list, which drops every row from it, the starred one included.
  *  Deliberately NOT a conflict: an id star and another id's rule made at the same address with no
  *  address entry of its own (one body cam starred, another muted, on a shared address).
- *  [keysAtNewEntry]: the one thing no entry records, the id keys of the rows heard right now from
- *  an address the NEW entry claims whole: its own entry when that is a MAC, or the address a new
- *  drone rule sends the board, which drops every row from it. So an id entry made elsewhere whose
- *  device has since moved there is seen too. Empty for a new star on an id, and for a body cam's
- *  rule (see the private keysAtNewEntry below). The caller reads it from the store.
+ *  This is the half that needs no row: what two entries say on their own, for a row the store has
+ *  since dropped (Log cleared, row evicted). What the store knows is [starAndMuteClash]'s other half.
  *  TWIN: entriesOverlap in BLEManager.swift. */
-internal fun entriesOverlap(new: EntryReach, existing: EntryReach, keysAtNewEntry: Set<String>): Boolean =
-    new.own == existing.own ||
-        new.own == existing.idlessAddress || new.own == existing.madeAt ||
-        existing.own == new.idlessAddress || existing.own == new.madeAt ||
-        (new.idlessAddress != null && new.idlessAddress == existing.idlessAddress) ||
-        existing.own in keysAtNewEntry
+internal fun entriesOverlap(a: EntryReach, b: EntryReach): Boolean =
+    a.own == b.own || a.own == b.madeAt || b.own == a.madeAt ||
+        (a.idlessAddress != null && a.idlessAddress == b.idlessAddress)
 
-/** The id keys the overlap rule is given for a new entry made from row [d]: those heard at the
- *  row's address, when the new entry claims that whole address. That is an entry that IS the
- *  address, and a rule whose [boardDropAddress] (a drone rule's droneMac) is the address: the
- *  board's ignore list drops every row from it, so a star on ANOTHER id now heard there would be
- *  starred on the phone and dropped by the board. A star passes null: its address goes on the
- *  watch list, which drops nothing. TWIN: keysAtNewEntry in BLEManager.swift. */
-private fun keysAtNewEntry(
-    own: String, boardDropAddress: String?, d: Detection, keysAtRowAddress: Set<String>,
-): Set<String> {
-    val rowMac = d.mac.lowercase()
-    return if (own == rowMac || boardDropAddress == rowMac) keysAtRowAddress else emptySet()
-}
+/** May this star and this rule not stand together? Either their entries overlap
+ *  ([entriesOverlap]), or some stored row is starred by one and reached by the other
+ *  ([IgnoredDevice.reaches]), wherever that row is heard now. The rows are what no entry records: a
+ *  device that has moved since its entry was made. Asking them, instead of asking which ids are at
+ *  one address, is what makes "an edit never ADDS a stored row that is starred and muted, or starred
+ *  and dropped by the board" hold by construction. (A move can still make one, with no edit: see
+ *  ManagedListModelTest.) A rule's scope does not matter here: a timed or
+ *  place rule can be made permanent later. TWIN: starAndMuteClash in BLEManager.swift. */
+private fun starAndMuteClash(star: WatchedDevice, rule: IgnoredDevice, rows: Collection<Detection>): Boolean =
+    entriesOverlap(star.reach, rule.reach) || rows.any { star.covers(it) && rule.reaches(it) }
 
 /** How a list edit ended. [Applied] carries the lists to commit, which equal the input when the
  *  edit changed nothing (the row was already starred, or already had that rule). */
@@ -2375,26 +2373,29 @@ internal sealed interface ListEdit {
     object RefusedFull : ListEdit
 }
 
-/** Star row [d]. [keysAtRowAddress]: the id keys of the rows now heard from [d]'s address.
- *  TWIN: listsAfterStar in BLEManager.swift. */
+/** Star row [d]. [rows]: the stored rows ([starAndMuteClash]); [d] is asked with them, since the
+ *  store may have dropped it under an open dossier. Every rule the new star clashes with goes. TWIN: listsAfterStar in BLEManager.swift. */
 internal fun listsAfterStar(
-    lists: ManagedLists, d: Detection, keysAtRowAddress: Set<String>, cap: Int,
+    lists: ManagedLists, d: Detection, rows: Collection<Detection>, cap: Int,
 ): ListEdit {
     if (!isBoardPushableMac(d.listKey)) return ListEdit.RefusedUnstorable
     if (lists.watched.any { it.covers(d) }) return ListEdit.Applied(lists)
     val star = watchSeed(d)
     if (!watchListHasRoom(star, lists.watched, cap)) return ListEdit.RefusedFull
-    val keys = keysAtNewEntry(star.mac, null, d, keysAtRowAddress)
+    val starred = (rows + d).filter(star::covers)
     return ListEdit.Applied(ManagedLists(
-        ignored = lists.ignored.filterNot { entriesOverlap(star.reach, it.reach, keys) },
+        ignored = lists.ignored.filterNot { starAndMuteClash(star, it, starred) },
         watched = lists.watched + star,
     ))
 }
 
 /** Mute row [d] with the given scope (all null: permanent). A rule that already covers the row is
- *  edited in place and keeps its entry ([muteRuleSeed]). TWIN: listsAfterMute in BLEManager.swift. */
+ *  edited in place and keeps its entry ([muteRuleSeed]). [rows]: the stored rows a star covers,
+ *  the only ones that can clash; [d] is asked with them, since the store may have dropped it under
+ *  an open dossier. Every star the rule clashes with goes.
+ *  TWIN: listsAfterMute in BLEManager.swift. */
 internal fun listsAfterMute(
-    lists: ManagedLists, d: Detection, keysAtRowAddress: Set<String>, cap: Int,
+    lists: ManagedLists, d: Detection, rows: Collection<Detection>, cap: Int,
     expiresAt: Long? = null, latitude: Double? = null, longitude: Double? = null,
 ): ListEdit {
     if (!isBoardPushableMac(d.listKey)) return ListEdit.RefusedUnstorable
@@ -2402,11 +2403,11 @@ internal fun listsAfterMute(
     val seed = muteRuleSeed(d, prior)
     if (!muteListHasRoom(seed, prior, lists.ignored, cap)) return ListEdit.RefusedFull
     val rule = seed.copy(expiresAt = expiresAt, latitude = latitude, longitude = longitude)
-    val keys = keysAtNewEntry(rule.mac, rule.droneMac, d, keysAtRowAddress)
+    val reached = (rows + d).filter(rule::reaches)
     return ListEdit.Applied(ManagedLists(
         ignored = if (prior == null) lists.ignored + rule
         else lists.ignored.map { if (it.mac == rule.mac) rule else it },
-        watched = lists.watched.filterNot { entriesOverlap(rule.reach, it.reach, keys) },
+        watched = lists.watched.filterNot { starAndMuteClash(it, rule, reached) },
     ))
 }
 
@@ -8447,10 +8448,10 @@ class AcabBleManager(private val context: Context) {
             !positionSupportsHere(here, DEFAULT_HERE_RADIUS_METERS)) return@serialized false
         // The edit itself is listsAfterMute, a pure function the model test runs: the rule that
         // already covers the row is edited in place, a new one takes the row's listKey, and every
-        // star the rule overlaps goes (entriesOverlap). Its only refusal left here is a full list.
+        // star the rule clashes with goes (starAndMuteClash). Its only refusal left is a full list.
         val before = currentLists()
         val edit = listsAfterMute(
-            before, d, idKeysHeardAt(d.mac.lowercase()), IGNORE_CAP,
+            before, d, storedRowsStarredBy(before), IGNORE_CAP,
             expiresAt = when (scope) {
                 MuteScope.ONE_HOUR -> now + 3_600_000L
                 MuteScope.ONE_DAY -> now + 86_400_000L
@@ -8498,7 +8499,7 @@ class AcabBleManager(private val context: Context) {
         // One fold of the single mute's own edit (listsAfterMute, permanent scope), so the two
         // paths cannot drift, then one commit.
         val before = currentLists()
-        val keysByAddress = idKeysByAddress()   // one store walk for the whole batch
+        val starredRows = storedRowsStarredBy(before)   // one store walk for the whole batch
         var after = before
         var refused = 0
         val accepted = ArrayList<Detection>()
@@ -8509,8 +8510,7 @@ class AcabBleManager(private val context: Context) {
             // muted NOWHERE, and dropping it silently made LogScreen's `requested - refused` tally
             // report it as muted. iOS twin: the same step in BLEManager.ignoreDevices.
             if (!attempted.add(d.listKey)) continue
-            val keys = keysByAddress[d.mac.lowercase()].orEmpty()
-            when (val edit = listsAfterMute(after, d, keys, IGNORE_CAP)) {
+            when (val edit = listsAfterMute(after, d, starredRows, IGNORE_CAP)) {
                 is ListEdit.Applied -> { after = edit.lists; accepted.add(d) }
                 else -> refused++
             }
@@ -8551,18 +8551,11 @@ class AcabBleManager(private val context: Context) {
         }
     }
 
-    /** The id keys of the rows now heard from each address: what the overlap rule cannot read off
-     *  the lists ([entriesOverlap], keysAtNewEntry). One walk of the store, on a tap. */
-    private fun idKeysByAddress(): Map<String, Set<String>> = synchronized(storeLock) {
-        val out = HashMap<String, MutableSet<String>>()
-        for (row in store.values) {
-            val key = row.idKey ?: continue
-            out.getOrPut(row.mac.lowercase()) { HashSet(2) }.add(key)
-        }
-        out
-    }
-    private fun idKeysHeardAt(address: String): Set<String> = synchronized(storeLock) {
-        store.values.filter { it.mac.lowercase() == address }.mapNotNullTo(HashSet()) { it.idKey }
+    /** The stored rows a star in [lists] covers: the rows a mute edit can clash over
+     *  ([starAndMuteClash]), and few. One walk of the store, on a tap. */
+    private fun storedRowsStarredBy(lists: ManagedLists): List<Detection> {
+        val stars = watchEntries(lists.watched)
+        return synchronized(storeLock) { store.values.filter { it.isListedIn(stars) } }
     }
 
     /** Withdraw the delivered alerts an edit made stale, by what the edit covers rather than by
@@ -8612,10 +8605,10 @@ class AcabBleManager(private val context: Context) {
             // listsAfterStar refuses a shape the board's parser drops (it would leave the app
             // claiming a watch the board never took, and "wat" diverged for the session) and a
             // full list (an id star is two of the board's entries); a row already starred comes
-            // back unchanged. Starring un-mutes: every rule the new star overlaps goes
-            // (entriesOverlap), as a mute removes every star it overlaps.
+            // back unchanged. Starring un-mutes: every rule the new star clashes with goes
+            // (starAndMuteClash), as a mute removes every star it clashes with.
             val before = currentLists()
-            val edit = listsAfterStar(before, d, idKeysHeardAt(d.mac.lowercase()), WATCH_CAP)
+            val edit = listsAfterStar(before, d, synchronized(storeLock) { store.values.toList() }, WATCH_CAP)
             val after = (edit as? ListEdit.Applied)?.lists ?: return@serialized
             if (after == before) return@serialized
             if (!commitManagedLists(after.ignored, after.watched)) return@serialized

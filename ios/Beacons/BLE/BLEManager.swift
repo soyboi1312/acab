@@ -68,6 +68,11 @@ struct IgnoredDevice: Codable, Identifiable, Equatable {
     /// Detection.isListed(in:). TWIN: IgnoredDevice.covers in AcabBleManager.kt.
     func covers(_ d: Detection) -> Bool { d.matchesEntry(mac) || d.matchesAddressEntry(droneMac) }
 
+    /// Does this rule mute the row, or would the entries it sends make the board drop it? Wider
+    /// than `covers` by one case: the board drops EVERY row from a drone rule's `droneMac`, one
+    /// that carries another id included. TWIN: IgnoredDevice.reaches in AcabBleManager.kt.
+    func reaches(_ d: Detection) -> Bool { covers(d) || droneMac == d.loweredMac }
+
     var isPlaceScoped: Bool { latitude != nil && longitude != nil }
 
     var scopeLabel: String {
@@ -249,7 +254,8 @@ struct ManagedLists: Equatable {
 /// or an id key. `idlessAddress`: the address entry that covers rows with no id there and is sent
 /// to the board (a star's `address`, a drone rule's `droneMac`). `madeAt`: the address an id entry
 /// was made at, which is that same address for a star and a drone rule, and the phone-side
-/// `address` of a body cam's rule.
+/// `address` of a body cam's rule. (One id text sent by a drone AND a body cam gives a rule both; the
+/// body cam's is read here, and the drone's address is left to the stored rows.)
 struct EntryReach: Equatable {
     let own: String
     let idlessAddress: String?
@@ -271,30 +277,23 @@ extension IgnoredDevice { var reach: EntryReach { EntryReach(own: mac, idlessAdd
 ///     on the board's ignore list, which drops every row from it, the starred one included.
 /// Deliberately NOT a conflict: an id star and another id's rule made at the same address with no
 /// address entry of its own (one body cam starred, another muted, on a shared address).
-/// `keysAtNewEntry`: the one thing no entry records, the id keys of the rows heard right now from
-/// an address the NEW entry claims whole: its own entry when that is a MAC, or the address a new
-/// drone rule sends the board, which drops every row from it. So an id entry made elsewhere whose
-/// device has since moved there is seen too. Empty for a new star on an id, and for a body cam's
-/// rule (see keysAtNewEntry(_:boardDropAddress:row:keysAtRowAddress:)). The caller reads it from
-/// the store.
+/// This is the half that needs no row: what two entries say on their own, for a row the store has
+/// since dropped (Log cleared, row evicted). What the store knows is starAndMuteClash's other half.
 /// TWIN: entriesOverlap in AcabBleManager.kt.
-func entriesOverlap(new n: EntryReach, existing e: EntryReach, keysAtNewEntry: Set<String>) -> Bool {
-    n.own == e.own
-        || n.own == e.idlessAddress || n.own == e.madeAt
-        || e.own == n.idlessAddress || e.own == n.madeAt
-        || (n.idlessAddress != nil && n.idlessAddress == e.idlessAddress)
-        || keysAtNewEntry.contains(e.own)
+func entriesOverlap(_ a: EntryReach, _ b: EntryReach) -> Bool {
+    a.own == b.own || a.own == b.madeAt || b.own == a.madeAt
+        || (a.idlessAddress != nil && a.idlessAddress == b.idlessAddress)
 }
 
-/// The id keys the overlap rule is given for a new entry made from row `d`: those heard at the
-/// row's address, when the new entry claims that whole address. That is an entry that IS the
-/// address, and a rule whose `boardDropAddress` (a drone rule's droneMac) is the address: the
-/// board's ignore list drops every row from it, so a star on ANOTHER id now heard there would be
-/// starred on the phone and dropped by the board. A star passes nil: its address goes on the
-/// watch list, which drops nothing. TWIN: keysAtNewEntry in AcabBleManager.kt.
-private func keysAtNewEntry(_ own: String, boardDropAddress: String?, row d: Detection,
-                            keysAtRowAddress: Set<String>) -> Set<String> {
-    own == d.loweredMac || boardDropAddress == d.loweredMac ? keysAtRowAddress : []
+/// May this star and this rule not stand together? Either their entries overlap (entriesOverlap),
+/// or some stored row is starred by one and reached by the other (IgnoredDevice.reaches), wherever
+/// that row is heard now. The rows are what no entry records: a device that has moved since its
+/// entry was made. Asking them, instead of asking which ids are at one address, is what makes "an
+/// edit never ADDS a stored row that is starred and muted, or starred and dropped by the board" hold
+/// by construction. (A move can still make one, with no edit: see ManagedListModelTests.) A rule's scope does not matter here: a timed or place rule can be made permanent
+/// later. TWIN: starAndMuteClash in AcabBleManager.kt.
+private func starAndMuteClash(_ star: WatchedDevice, _ rule: IgnoredDevice, rows: [Detection]) -> Bool {
+    entriesOverlap(star.reach, rule.reach) || rows.contains { star.covers($0) && rule.reaches($0) }
 }
 
 /// How a list edit ended. `.applied` carries the lists to install, which equal the input when the
@@ -307,25 +306,28 @@ enum ListEdit: Equatable {
     case refusedFull
 }
 
-/// Star row `d`. `keysAtRowAddress`: the id keys of the rows now heard from `d`'s address.
-/// TWIN: listsAfterStar in AcabBleManager.kt.
-func listsAfterStar(_ lists: ManagedLists, row d: Detection, keysAtRowAddress: Set<String>) -> ListEdit {
+/// Star row `d`. `rows`: the stored rows (starAndMuteClash); `d` is asked with them, since the store
+/// may have dropped it under an open dossier. Every rule the new star clashes with goes. TWIN: listsAfterStar in AcabBleManager.kt.
+func listsAfterStar(_ lists: ManagedLists, row d: Detection, rows: [Detection]) -> ListEdit {
     guard isBoardPushableMac(d.listKey) else { return .refusedUnstorable }
     if lists.watched.contains(where: { $0.covers(d) }) { return .applied(lists) }
     let star = watchSeed(for: d)
     guard watchListHasRoom(for: star, in: lists.watched) else { return .refusedFull }
-    let keys = keysAtNewEntry(star.mac, boardDropAddress: nil, row: d, keysAtRowAddress: keysAtRowAddress)
+    let starred = (rows + [d]).filter { star.covers($0) }
     var next = lists
-    next.ignored.removeAll { entriesOverlap(new: star.reach, existing: $0.reach, keysAtNewEntry: keys) }
+    next.ignored.removeAll { starAndMuteClash(star, $0, rows: starred) }
     next.watched.append(star)
     return .applied(next)
 }
 
 /// Mute row `d` with the given scope (all nil: permanent). A rule that already covers the row is
-/// edited in place and keeps its entry (muteRuleSeed). TWIN: listsAfterMute in AcabBleManager.kt.
+/// edited in place and keeps its entry (muteRuleSeed). `rows`: the stored rows a star covers, the
+/// only ones that can clash; `d` is asked with them, since the store may have dropped it under an
+/// open dossier. Every star the rule clashes with goes.
+/// TWIN: listsAfterMute in AcabBleManager.kt.
 func listsAfterMute(_ lists: ManagedLists, row d: Detection, expiresAt: Date? = nil,
                     latitude: Double? = nil, longitude: Double? = nil, radiusMeters: Double? = nil,
-                    keysAtRowAddress: Set<String>) -> ListEdit {
+                    rows: [Detection]) -> ListEdit {
     guard isBoardPushableMac(d.listKey) else { return .refusedUnstorable }
     let index = muteRuleIndex(for: d, in: lists.ignored)
     let prior = index.map { lists.ignored[$0] }
@@ -335,11 +337,10 @@ func listsAfterMute(_ lists: ManagedLists, row d: Detection, expiresAt: Date? = 
     rule.latitude = latitude
     rule.longitude = longitude
     rule.radiusMeters = radiusMeters
-    let keys = keysAtNewEntry(rule.mac, boardDropAddress: rule.droneMac, row: d,
-                              keysAtRowAddress: keysAtRowAddress)
+    let reached = (rows + [d]).filter { rule.reaches($0) }
     var next = lists
     if let index { next.ignored[index] = rule } else { next.ignored.append(rule) }
-    next.watched.removeAll { entriesOverlap(new: rule.reach, existing: $0.reach, keysAtNewEntry: keys) }
+    next.watched.removeAll { starAndMuteClash($0, rule, rows: reached) }
     return .applied(next)
 }
 
@@ -4286,7 +4287,7 @@ final class BLEManager: NSObject, ObservableObject {
     /// turned into an id rule here, because it may be what mutes another row at that address.
     /// A drone's id rule also stores the drone's address (muteRuleSeed), which the board is sent too.
     /// Ignoring and watching are mutually exclusive, so this also removes every star the rule
-    /// overlaps. The edit itself is listsAfterMute, a pure function the model test runs.
+    /// clashes with. The edit itself is listsAfterMute, a pure function the model test runs.
     /// Capped at the firmware's 256 entries like the bulk path (muteListHasRoom; a muted drone
     /// takes two): the board truncates the list, so an entry past it would sit in the app looking
     /// silenced while the board kept alerting on it.
@@ -4298,7 +4299,7 @@ final class BLEManager: NSObject, ObservableObject {
     /// names which one, with the same guards in the same order, so the mute sheet can say the one
     /// thing that helps. Android twin: ignoreDevice / muteRefusal in AcabBleManager.kt.
     ///
-    /// A mute that lands also removes every star its rule overlaps (entriesOverlap) and withdraws
+    /// A mute that lands also removes every star its rule clashes with (starAndMuteClash) and withdraws
     /// the delivered alerts it makes stale, which name devices in Notification Center
     /// (withdrawAlerts).
     @discardableResult
@@ -4317,7 +4318,7 @@ final class BLEManager: NSObject, ObservableObject {
             latitude: scope == .here ? here?.latitude : nil,
             longitude: scope == .here ? here?.longitude : nil,
             radiusMeters: scope == .here ? 50 : nil,
-            keysAtRowAddress: idKeysHeard(at: d.loweredMac)) else { return false }
+            rows: storedRows(starredBy: before)) else { return false }
         // Past every refusal, so the mute holds: the shade must not keep naming what it covers.
         withdrawAlerts(for: [d], from: before, to: after)
         // Preserve the sealed evidence row. publishDetections() filters active rules from the
@@ -4353,7 +4354,7 @@ final class BLEManager: NSObject, ObservableObject {
         // `install` assigns each list once. Each step is the single mute's own edit
         // (listsAfterMute, permanent scope), so the two paths cannot drift.
         let before = managedLists
-        let keysByAddress = idKeysByAddress()   // one store walk for the whole batch
+        let starredRows = storedRows(starredBy: before)   // one store walk for the whole batch
         var after = before
         var refused = 0
         var accepted: [Detection] = []
@@ -4364,7 +4365,7 @@ final class BLEManager: NSObject, ObservableObject {
             // muted NOWHERE, and dropping it silently made the Log's `requested - refused` tally
             // report it as muted. Android twin: the same step in AcabBleManager.ignoreDevices.
             guard attempted.insert(d.listKey).inserted else { continue }
-            switch listsAfterMute(after, row: d, keysAtRowAddress: keysByAddress[d.loweredMac] ?? []) {
+            switch listsAfterMute(after, row: d, rows: starredRows) {
             case .applied(let next): after = next; accepted.append(d)
             case .refusedUnstorable, .refusedFull: refused += 1
             }
@@ -4409,17 +4410,11 @@ final class BLEManager: NSObject, ObservableObject {
         if ignoredChanged || !after.ignored.isEmpty { publishDetections() }
     }
 
-    /// The id keys of the rows now heard from each address: what the overlap rule cannot read off
-    /// the lists (entriesOverlap, `keysAtNewEntry`). One walk of the store, on a tap.
-    private func idKeysByAddress() -> [String: Set<String>] {
-        var out: [String: Set<String>] = [:]
-        for row in store.values { if let key = row.idKey { out[row.loweredMac, default: []].insert(key) } }
-        return out
-    }
-    private func idKeysHeard(at address: String) -> Set<String> {
-        var out = Set<String>()
-        for row in store.values where row.loweredMac == address { if let key = row.idKey { out.insert(key) } }
-        return out
+    /// The stored rows a star in `lists` covers: the rows a mute edit can clash over
+    /// (starAndMuteClash), and few. One walk of the store, on a tap.
+    private func storedRows(starredBy lists: ManagedLists) -> [Detection] {
+        let stars = watchEntries(lists.watched)
+        return store.values.filter { $0.isListed(in: stars) }
     }
 
     /// Withdraw the delivered alerts an edit made stale, by what the edit covers rather than by
@@ -4478,7 +4473,7 @@ final class BLEManager: NSObject, ObservableObject {
     /// with that entry.
     func watchDevice(_ d: Detection) {
         let before = managedLists
-        switch listsAfterStar(before, row: d, keysAtRowAddress: idKeysHeard(at: d.loweredMac)) {
+        switch listsAfterStar(before, row: d, rows: Array(store.values)) {
         case .refusedUnstorable:
             // Same shape guard as the ignore paths: a star the board's parser drops leaves the app
             // claiming a watch the board never took, and "wat" diverged for the session.
@@ -4489,8 +4484,8 @@ final class BLEManager: NSObject, ObservableObject {
             // but tell the user. An id star is two entries (watchListHasRoom).
             watchlistFull = true
         case .applied(let after):
-            // Starring un-mutes: every rule the new star overlaps goes (entriesOverlap), as a mute
-            // removes every star it overlaps.
+            // Starring un-mutes: every rule the new star clashes with goes (starAndMuteClash), as a
+            // mute removes every star it clashes with.
             install(after, replacing: before)
         }
     }
