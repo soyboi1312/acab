@@ -363,10 +363,12 @@ They are now two switches:
   BodyWorn running while the broad OUI proxy stays silent.
 - **Desert mode overrides both**, as it does for every detector except the network-camera opt-in and the drone OUI fallback: with
   `{"desert":true}` the specific detectors still classify first, so a Motorola OUI hit
-  reports as a body cam even with either switch off. Reporting is all Desert forces: the
-  board's own alert (buzzer and LED, and on Mesh-Detect the mesh relay and detection blink)
-  still needs both switches, as it needs every other row's category switch
-  (`acabCategoryEnabled` in `category_gate.h`).
+  reports as a body cam even with either switch off. From 2.2.5 reporting is all Desert
+  forces: the board's own alert (buzzer and LED, and on Mesh-Detect the mesh relay and
+  detection blink) still needs both switches, as it needs every other row's category switch
+  (`acabCategoryEnabled` in `category_gate.h`). Up to 2.2.4 a forced Motorola hit alerted on
+  the body-cam switch alone, and Mesh-Detect relayed and blinked for a forced row whatever
+  its switch said.
 - **`{"axon"}` / `{"bodycam"}` no longer touches the Motorola setting.** It used to clobber
   it, which silently discarded the user's broad-match preference every time the category
   was toggled. Apps must write `{"motorola":...}` explicitly to change it.
