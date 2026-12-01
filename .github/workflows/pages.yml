@@ -34,7 +34,7 @@ jobs:
       # Standard library only, so the runner's own python3 is enough.
       - name: Verify the committed flasher images
         run: python3 firmware/tools/verify-release-artifacts.py --committed
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
         with:
           enablement: true   # turn on Pages (Actions source) automatically
       - uses: actions/upload-pages-artifact@v3
