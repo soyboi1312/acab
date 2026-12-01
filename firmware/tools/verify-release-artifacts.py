@@ -95,6 +95,9 @@ CANARIES = {
     # 2.2.4: the finder focus log line (acab_ble_service.cpp CfgCb), which every production image
     # links with the shared BLE service.
     "2.2.4": ["Finder focus"],
+    # 2.2.5: no new literal reaches every production image. The mute rule, the category gate, the
+    # otaFinish lock and the NVS removal add none, and the 15 capture rows compile out.
+    "2.2.5": None,
 }
 
 HERE = os.path.dirname(os.path.abspath(__file__))
