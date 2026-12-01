@@ -259,9 +259,11 @@ the Heltec. Then check a node on the target channel for the incoming
 > so you get one message per device, not a stream. To fire again, restart the
 > advertiser or wait a minute.
 
-> Only categories that are switched on are relayed. With Desert mode on, the app also
-> shows devices from categories you switched off, and ordinary nearby devices; none of
-> those go out over the mesh.
+> From firmware 2.2.5, only categories that are switched on are relayed. With Desert mode
+> on, the app also shows devices from categories you switched off, and ordinary nearby
+> devices; none of those go out over the mesh. Firmware 2.2.4 and earlier can also relay
+> devices from categories you switched off while Desert mode is on, so leave Desert mode
+> off on an older board.
 
 ## Troubleshooting
 
