@@ -2257,9 +2257,10 @@ final class BLEManager: NSObject, ObservableObject {
     /// reboots." We must retain the CBPeripheral ourselves AND call central.connect(_, options: nil)
     /// with no timeout: CoreBluetooth parks that request indefinitely and fires didConnect the moment
     /// the board re-advertises, in the foreground OR while the app is suspended in the background
-    /// (the app declares the bluetooth-central UIBackgroundMode). Suspended, not terminated: the
-    /// central has no restore identifier and there is no willRestoreState, so once iOS terminates
-    /// the process the parked connect goes with it until the user opens the app again.
+    /// (the app declares the bluetooth-central UIBackgroundMode). If iOS ends the process for
+    /// memory, the central's restore identifier makes it keep the parked connect (or the live
+    /// link) and relaunch the app with it; adoptRestoredPeripherals re-parks it here. A swipe-away
+    /// quit or a reboot still drops it until the user opens the app again.
     /// Held here rather than in `peripheral` so the rest of the
     /// code keeps its "peripheral != nil means a live link" invariant while we wait. Nil whenever
     /// there's nothing to auto-reconnect: never connected, a user-initiated disconnect(), or the OTA
@@ -2267,6 +2268,9 @@ final class BLEManager: NSObject, ObservableObject {
     private var reconnectTarget: CBPeripheral? {
         didSet { isReconnecting = (reconnectTarget != nil) }   // single source of truth for the UI escape
     }
+    /// What willRestoreState handed back, held until the first .poweredOn, since no CoreBluetooth
+    /// command is valid before it. Empty on every launch iOS did not make for restoration.
+    private var restoredPeripherals: [CBPeripheral] = []
     /// Identifies the exact peripheral whose disconnect is intentional and must NOT arm an
     /// auto-reconnect. A global Boolean is unsafe because CoreBluetooth can deliver callbacks from
     /// a retired peripheral after a replacement session has started. Internal so the OTA extension
@@ -2991,7 +2995,10 @@ final class BLEManager: NSObject, ObservableObject {
     /// completeFileProtectionUnlessOpen) cannot be opened, and every load here treats an unreadable
     /// file like a missing one. The
     /// next save would then replace the real lists and the real history. So nothing is read, and
-    /// initializeCentral creates no central, until protected data is available.
+    /// no board session starts (armReconnect, the only automatic connect, waits on this), until
+    /// protected data is available. The central itself is created locked: iOS relaunches the app
+    /// for Bluetooth restoration with the phone in a pocket and drops the held link unless a
+    /// central with the restore identifier checks in within 15 s (bluetoothd's resurrection timer).
     /// TWIN: Android's managedListsReady gate.
     private func loadProtectedFilesIfAvailable() {
         guard !protectedFilesLoaded, UIApplication.shared.isProtectedDataAvailable else { return }
@@ -3004,12 +3011,14 @@ final class BLEManager: NSObject, ObservableObject {
         // on failure loadPersistedDetections stays gated and foregrounding retries.
         retryPendingDetectionClear()
         loadPersistedDetections()   // bring back any history filed in a past session
+        armReconnect()   // a board restored while locked has been waiting for these files
+        if driveModeOn, !sessionHeldForUpdate { driveModeLinkLost() }   // its counter's grace starts now
     }
 
     // MARK: - Intent
 
     private func initializeCentral() {
-        guard central == nil, protectedFilesLoaded else { return }
+        guard central == nil else { return }   // not gated on protectedFilesLoaded; see loadProtectedFilesIfAvailable
         #if DEBUG
         // DEBUG `-bluetoothIdle`: every path that would create the manager (launch, foreground,
         // a Scan for Beacons tap, leaving sample data) lands here and rests on idle instead, with
@@ -3021,7 +3030,13 @@ final class BLEManager: NSObject, ObservableObject {
         }
         #endif
         connectionState = .unknown
-        central = CBCentralManager(delegate: self, queue: nil)
+        // The restore identifier asks iOS to keep this central's links and pending connects when
+        // it ends the process for memory, and to relaunch the app with them (willRestoreState).
+        // Without it, opening the camera at an event dropped the board until the app was reopened.
+        // It must stay the same on every launch, or iOS has nothing to hand back.
+        central = CBCentralManager(
+            delegate: self, queue: nil,
+            options: [CBCentralManagerOptionRestoreIdentifierKey: "tech.beacons.app.central"])
     }
 
     /// CBManager.authorization (a static read: no prompt, no radio), except under the DEBUG
@@ -3428,7 +3443,9 @@ final class BLEManager: NSObject, ObservableObject {
     /// Activity. Guarded so we never stomp a live link and only fire while the radio is on; when
     /// the radio is off we defer and centralManagerDidUpdateState re-arms on .poweredOn.
     private func armReconnect() {
-        guard let central, let target = reconnectTarget,
+        // protectedFilesLoaded: a session pushes the mute/watch lists and files detections, so it
+        // waits for them; loadProtectedFilesIfAvailable re-arms once they load.
+        guard let central, let target = reconnectTarget, protectedFilesLoaded,
               central.state == .poweredOn,
               connectionState != .connected else { return }
         target.delegate = self
@@ -3803,12 +3820,51 @@ final class BLEManager: NSObject, ObservableObject {
             // a swipe-away via onInactive) clears it first, so a deliberate off cannot land here.
             // Foreground-gated at two of the three call sites (the scenePhase .active onChange in
             // ACABApp, and scheduleDriveModeReconcile's applicationState check); the cold-launch
-            // onAppear call in ACABApp has no phase gate and can land before .active, where
+            // onAppear call in ACABApp skips only .background and can land in .inactive, where
             // Activity.request fails harmlessly and the .active pass retries - see ACABApp.swift.
             resumeDriveModeIfWanted()
         case .none:
             // The shared choice changed while reconciliation was in flight.
             stopDriveModeActivity(rememberOff: false)
+        }
+    }
+
+    /// Take back the Lock Screen counter after iOS ended the process and relaunched it in the
+    /// background through Bluetooth restoration (adoptRestoredPeripherals). ACABApp skips its
+    /// reconcileDriveMode in that launch (no session is ready, so it would end the counter), and
+    /// the counter the old process left showing would sit frozen until the app is opened. Only a
+    /// counter still showing is adopted: an earlier ready session started it, so onboarding was
+    /// already past, and iOS allows no new one to start from the background anyway. Called when
+    /// a restored board is handed back and again once the session is ready; a no-op in the
+    /// foreground or while this process already owns one.
+    private func adoptLiveActivityInBackground() {
+        guard UIApplication.shared.applicationState == .background, !driveModeOn, !demoMode,
+              DriveModeState.wanted, locationAuthorized,
+              sessionHeldForUpdate || reconnectTarget != nil else { return }
+        switch liveActivity.adoptExisting() {
+        case .adopted:
+            driveModeOn = true
+            startLiveNearbyRefresh()
+            if sessionHeldForUpdate {
+                _ = recomputeLiveCounts()
+                liveActivity.update(liveState())
+            } else if protectedFilesLoaded {
+                // Handed back but not reconnected yet: treat it as the drop it is. "Reconnecting…"
+                // replaces the dead process's frozen "connected", and the grace ends the counter
+                // if the board never returns; the ready path's driveModeLinkRestored cancels both.
+                // The counts stay as the old process left them until the session is ready.
+                driveModeLinkLost()
+            } else {
+                // Relaunched locked: no session can start before unlock, so the grace waits for
+                // loadProtectedFilesIfAvailable, and a phone left locked in a pocket keeps its counter.
+                liveActivity.setConnected(false)
+            }
+        case .dismissed:
+            // Swiped away while the app was gone: an explicit Off, as in reconcileDriveMode.
+            setDriveModeWanted(false)
+            stopDriveModeActivity(rememberOff: false)
+        case .none:
+            break
         }
     }
 
@@ -3972,7 +4028,9 @@ final class BLEManager: NSObject, ObservableObject {
     /// Write the shared summary and (budget-permitting, or when forced) reload the widget.
     /// `force` is used on the connect/disconnect edges so the connected flag flips promptly.
     private func writeWidgetSummary(force: Bool = false) {
-        guard let d = widgetDefaults else { return }
+        // Before the protected files load (a launch while locked) the store is empty, and a summary
+        // of it would reset the widget's count for today to 0.
+        guard protectedFilesLoaded, let d = widgetDefaults else { return }
         if !force {
             let since = Date().timeIntervalSince(lastWidgetSample)
             guard since >= widgetSampleGap else {
@@ -7950,6 +8008,7 @@ extension BLEManager: CBCentralManagerDelegate {
             // Before any branch below can break out: the remembered row must be offered on every
             // .poweredOn, including a cold launch that lands on .idle with no scan.
             refreshRememberedPeripheral()
+            adoptRestoredPeripherals(central)   // may set reconnectTarget, which the branch below arms
             // A live session only predates this callback via a redundant .poweredOn while still
             // connected, so leave that alone. Otherwise the radio just came back: land on a clean
             // .idle, the same place a cold launch starts. The old code preserved the prior state
@@ -8009,6 +8068,30 @@ extension BLEManager: CBCentralManagerDelegate {
         }
         stopLocationIfIdle()   // after the state assign, so needsLocation reads the settled value
         writeWidgetSummary(force: true)   // radio state settled; keep the home widget's connected flag honest
+    }
+
+    /// iOS relaunched the app after ending it for memory and is handing back what this central
+    /// held: the board's live link (kept up while the process was gone) or the parked
+    /// auto-reconnect. Only stored here; adoptRestoredPeripherals acts on it at .poweredOn.
+    func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        restoredPeripherals = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+    }
+
+    /// Resume the remembered board through the unexpected-drop path. Setting reconnectTarget makes
+    /// .poweredOn arm a connect: a link iOS kept up answers at once with didConnect and the full
+    /// handshake re-runs on it (the session state died with the old process; a repeated sync is
+    /// idempotent, docs/ble-protocol.md), and a parked connect stays parked until the board
+    /// advertises. Anything else held, such as a fresh connect that never reached ready, is
+    /// cancelled, as the user's Disconnect or the connect timeout would have done.
+    private func adoptRestoredPeripherals(_ central: CBCentralManager) {
+        let restored = restoredPeripherals
+        restoredPeripherals = []
+        let board = restored.first { $0.identifier == rememberedBoard?.id }
+        for other in restored where other !== board { central.cancelPeripheralConnection(other) }
+        guard let board else { return }
+        reconnectTarget = board
+        connectTarget = ConnectTarget(id: board.identifier, carriedKind: rememberedBoard?.kind)
+        adoptLiveActivityInBackground()   // the Lock Screen counter the killed process left up
     }
 
     /// Drop every handle tied to a live connection. Used when the radio itself goes away
@@ -8561,7 +8644,8 @@ extension BLEManager: CBPeripheralDelegate {
         // The live counter preference defaults on, but the surface starts only after a real board
         // has completed its encrypted Detections subscription. A stored false is an explicit user
         // choice and is never overwritten. If this reconnect happened in the background,
-        // scene-phase reconciliation starts the activity when the app next becomes active.
+        // scene-phase reconciliation starts the activity when the app next becomes active; a
+        // counter a killed process left showing is taken back now (adoptLiveActivityInBackground).
         if DriveModeState.wanted,
            automaticLiveModeCanRun(hasReadySession: sessionHeldForUpdate, isDemoMode: demoMode,
                                    locationAuthorized: locationAuthorized,
@@ -8569,6 +8653,7 @@ extension BLEManager: CBPeripheralDelegate {
            UIApplication.shared.applicationState == .active {
             resumeDriveModeIfWanted()
         }
+        adoptLiveActivityInBackground()
         // The startup SYNC callback deliberately pauses the Config queue while Status/OTA
         // subscriptions settle. Resume any clear/settings writes only after READY owns the link.
         postSyncConfigDispatchPaused = false

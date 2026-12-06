@@ -3,6 +3,7 @@ import SwiftUI
 /// App entry point. One BLEManager lives here and flows down as an environment object.
 @main
 struct ACABApp: App {
+    @UIApplicationDelegateAdaptor(LaunchDelegate.self) private var launchDelegate
     @StateObject private var ble = BLEManager.shared
     @StateObject private var manifest = FirmwareManifestStore.shared
     @StateObject private var alpr = ALPRStore.shared
@@ -51,8 +52,11 @@ struct ACABApp: App {
                     // resume depend on SwiftUI delivering .inactive before .active. Harmless
                     // twice over: startDriveMode adopts an already-running activity rather than
                     // opening a second one, and if this call is too early for iOS to permit a
-                    // start, the .active pass below retries.
-                    ble.reconcileDriveMode()
+                    // start, the .active pass below retries. Not in the background: a Bluetooth-
+                    // restoration relaunch builds this scene too, with no session ready yet, and
+                    // reconciling then would end the counter the killed process left up
+                    // (BLEManager.adoptLiveActivityInBackground takes it back instead).
+                    if UIApplication.shared.applicationState != .background { ble.reconcileDriveMode() }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     // Back to the foreground: re-sync Drive mode with the system (the Control
@@ -61,5 +65,17 @@ struct ACABApp: App {
                     if phase == .active { ble.reconcileDriveMode() }
                 }
         }
+    }
+}
+
+/// Builds BLEManager during launch. When iOS relaunches the app in the background to hand back
+/// the Bluetooth links it kept (BLEManager.willRestoreState), it hands them only to a central
+/// created while the app launches, and drops them if none checks in within 15 s; the
+/// @StateObject above is built only when SwiftUI gets to the scene.
+final class LaunchDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        _ = BLEManager.shared
+        return true
     }
 }
