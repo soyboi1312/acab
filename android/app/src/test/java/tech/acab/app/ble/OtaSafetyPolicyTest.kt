@@ -355,20 +355,20 @@ class OtaSafetyPolicyTest {
         // LATEST_PUBLISHED_COLONEL_FIRMWARE. The versions are written out, not read from the
         // constants, so a wrong constant fails as well as a fallback entry that reads the other
         // one; they are what https://soyboi.tech/firmware/firmware-latest.json listed on
-        // 2026-11-26. A release that bumps a constant bumps its rows here.
+        // 2026-12-04. A release that bumps a constant bumps its rows here.
         // TWIN: OtaVersionGateTests.testOfflineFallbackNamesEachBoardAtItsOwnPublishedFirmware
         // (iOS), the same table.
         assertEquals(
             mapOf(
-                "beacon board" to "2.2.4",
-                "beacon board rev-B" to "2.2.4",
+                "beacon board" to "2.2.5",
+                "beacon board rev-B" to "2.2.5",
                 "ACAB-ouispy" to "2.2.3",
                 "mesh-detect-ACAB" to "2.2.3",
                 "mesh-detect-ACAB-ch1" to "2.2.3",
             ),
             FirmwareManifest.FALLBACK.builds.mapValues { it.value.version },
         )
-        assertEquals("2.2.4", LATEST_PUBLISHED_FIRMWARE)
+        assertEquals("2.2.5", LATEST_PUBLISHED_FIRMWARE)
         assertEquals("2.2.3", LATEST_PUBLISHED_COLONEL_FIRMWARE)
     }
 

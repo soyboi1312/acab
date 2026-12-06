@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  unpublished. The Colonel Panic builds have their own literal,
  *  [LATEST_PUBLISHED_COLONEL_FIRMWARE]. TWIN: iOS DeviceStatus.latestVersion in
  *  DeviceStatus.swift; check-signature-drift.py pins the pair. */
-internal const val LATEST_PUBLISHED_FIRMWARE = "2.2.4"
+internal const val LATEST_PUBLISHED_FIRMWARE = "2.2.5"
 
 /** The newest PUBLISHED firmware for the Colonel Panic single-board builds (fw labels
  *  "ACAB-ouispy", "mesh-detect-ACAB" and "mesh-detect-ACAB-ch1"), which the firmware manifest can

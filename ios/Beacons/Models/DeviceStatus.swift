@@ -342,7 +342,7 @@ extension DeviceStatus {
     /// path still matches. The Colonel Panic builds have their own literal,
     /// colonelLatestVersion. TWIN: LATEST_PUBLISHED_FIRMWARE in android FirmwareManifest.kt;
     /// check-signature-drift.py pins the pair.
-    static let latestVersion = "2.2.4"
+    static let latestVersion = "2.2.5"
 
     /// Latest PUBLISHED firmware for the Colonel Panic single-board builds (fw labels
     /// "ACAB-ouispy", "mesh-detect-ACAB" and "mesh-detect-ACAB-ch1"), which the firmware manifest
