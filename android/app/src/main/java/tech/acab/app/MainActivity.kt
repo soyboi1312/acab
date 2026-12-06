@@ -36,6 +36,7 @@ import tech.acab.app.ui.AcabApp
 import tech.acab.app.ui.BeaconSegment
 import tech.acab.app.ui.NearbyPermissionDenial
 import tech.acab.app.ui.canRetryAllMissingPermissions
+import tech.acab.app.ui.debugHideSampleBanner
 import tech.acab.app.ui.resolveNearbyPermissionDenial
 import tech.acab.app.ui.theme.AcabTheme
 import tech.acab.app.ui.theme.ContrastMode
@@ -168,6 +169,7 @@ class MainActivity : ComponentActivity() {
         // never touches the real remembered board, prefs or a radio call.
         if (BuildConfig.DEBUG) {
             debugBoardKindExtra(intent?.getStringExtra(EXTRA_BOARD_KIND))?.let(vm.ble::applyDebugBoardKind)
+            debugHideSampleBanner = intent?.getBooleanExtra(EXTRA_NO_SAMPLE_BANNER, false) == true
         }
         handleDeepLink(intent)
         // The permission prompt is NOT fired here anymore. The connect screen shows a
@@ -418,6 +420,10 @@ class MainActivity : ComponentActivity() {
          *  adb shell am start -n tech.soyboi.beacons/tech.acab.app.MainActivity --es board_kind ouiSpy
          *  iOS twin: the `-boardKind ouiSpy|meshDetect|beacon` launch argument (ACABApp.swift). */
         const val EXTRA_BOARD_KIND = "board_kind"
+
+        /** DEBUG-only screenshot hook: true hides the sample banner (ui.debugHideSampleBanner).
+         *  iOS twin: the `-noSampleBanner` launch argument (RootView.swift). */
+        const val EXTRA_NO_SAMPLE_BANNER = "no_sample_banner"
 
         private const val KEY_LOCATION_REQUESTED = "location_requested"
         private const val KEY_NEARBY_PERMISSION_REQUESTED = "perms_requested"

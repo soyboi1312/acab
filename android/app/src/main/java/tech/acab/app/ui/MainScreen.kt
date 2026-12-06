@@ -448,8 +448,9 @@ internal fun MainScreen(
         // overlay covers the shell, the banner moves up into the banner stack ABOVE the overlay
         // instead ([sampleAboveOverlay]), so a sample dossier never looks like real evidence: the
         // banner stays on every screen, as on iOS (J2 / CON-16).
-        val showSample = demoMode && !overlayOpen
-        val sampleAboveOverlay = demoMode && overlayOpen
+        val sampleBanner = demoMode && !debugHideSampleBanner
+        val showSample = sampleBanner && !overlayOpen
+        val sampleAboveOverlay = sampleBanner && overlayOpen
         val topBarSlot = topBarSlots.getValue(Tab.entries[tab])
 
         // Reconnect and replay banners take REAL layout space above the shell AND above the
@@ -646,6 +647,11 @@ private const val HELP_OVER_TAB_TITLE = "Help + support"
  *  Sample Data" names this button. */
 internal const val SAMPLE_BANNER_MESSAGE = "Sample Data, Not Nearby Devices"
 internal const val SAMPLE_BANNER_EXIT_LABEL = "Exit Sample Data"
+
+/** DEBUG screenshot hook, set from MainActivity.EXTRA_NO_SAMPLE_BANNER (iOS twin: the
+ *  `-noSampleBanner` launch argument). Store screenshots run on sample data and say so in their
+ *  caption (ios/store-art), so the frame shows the app without the sample banner. */
+internal var debugHideSampleBanner = false
 
 /** Always-visible escape hatch while the synthetic store is active. */
 @Composable

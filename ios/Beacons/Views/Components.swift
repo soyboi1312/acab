@@ -1235,11 +1235,16 @@ struct TabHeader<Trailing: View>: ViewModifier {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var hSize
 
-    /// Compact width only: there the tab bar is at the bottom and the bar's centre is free, so the
-    /// inline title would draw there a second time. At regular width the floating tab bar holds
-    /// the centre (see the type's doc comment for the measurement). The iOS 18 branch below keeps
-    /// its principal at every width: no iPadOS 18 runtime was measured.
-    private var usesHiddenPrincipal: Bool { hSize != .regular }
+    /// iPhone Duo's vertical bar (VerticalBarProbe), read from this tab root.
+    @State private var verticalBar = false
+
+    /// Compact width, or iPhone Duo's vertical bar: there the tab bar is at the bottom or the side
+    /// and the bar's centre is free, so the inline title would draw there a second time ("Status
+    /// Status" on the inner display, iPhone Duo simulator, iOS 27.2, 2026-12-06). At other regular
+    /// widths the floating tab bar holds the centre (see the type's doc comment for the
+    /// measurement). The iOS 18 branch below keeps its principal at every width: no iPadOS 18
+    /// runtime was measured.
+    private var usesHiddenPrincipal: Bool { hSize != .regular || verticalBar }
 
     /// False for a root that passes no buttons (`{ EmptyView() }`), or that passes
     /// `showsTrailing: false` (the Map, whose buttons float on the map unless the system draws a
@@ -1250,6 +1255,7 @@ struct TabHeader<Trailing: View>: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         let titled = content.navigationTitle(title)
+            .background(VerticalBarProbe(present: $verticalBar))
         if tabHeaderUsesSingleRow(dynamicTypeSize) {
             if #available(iOS 26, *) {
                 titled
