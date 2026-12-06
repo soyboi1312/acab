@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
@@ -19,7 +20,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import tech.acab.app.ble.BoardKind
+import tech.acab.app.ble.BoardPresence
 import tech.acab.app.ble.ConnState
 import tech.acab.app.ble.DetectionNotifier
 import tech.acab.app.ble.defaultLiveModeStartConfirmed
@@ -72,6 +79,38 @@ class MainActivity : ComponentActivity() {
         // Live Mode stays usable when declined; Beacon settings surfaces the blocked surface.
     }
 
+    // Android's one-time "allow Beacons to manage <board>" dialog (BoardPresence), so a process
+    // Android ends can be woken to bring Live Mode back. Asked once per board, the first time Live
+    // Mode runs on a ready link with this activity in front; a decline is remembered.
+    private var associationAddress: String? = null
+    private val associateBoard = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val address = associationAddress ?: return@registerForActivityResult
+        associationAddress = null
+        if (result.resultCode == RESULT_OK) BoardPresence.observe(this, address)
+        else BoardPresence.markDeclined(this, address)
+    }
+
+    private fun maybeAssociateBoard() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || associationAddress != null) return
+        val ble = vm.ble
+        if (!ble.driveModeOn || ble.state.value != ConnState.READY || ble.demoMode.value) return
+        val address = ble.rememberedBoardAddress ?: return
+        if (!BoardPresence.supported(this)) return
+        if (BoardPresence.isAssociated(this, address)) {
+            BoardPresence.observe(this, address)   // back on after a disconnect turned it off
+            return
+        }
+        if (BoardPresence.declined(this, address)) return
+        associationAddress = address
+        BoardPresence.associate(
+            this, address,
+            launch = { associateBoard.launch(IntentSenderRequest.Builder(it).build()) },
+            failed = { associationAddress = null },
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Edge-to-edge on every OS version, not only the Android 15+ that targetSdk 36 forces it
@@ -102,6 +141,13 @@ class MainActivity : ComponentActivity() {
                 maybeStartRequestedDrive()
             }
         })
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                combine(vm.ble.driveMode, vm.ble.state) { drive, state -> drive && state == ConnState.READY }
+                    .distinctUntilChanged()
+                    .collect { if (it) maybeAssociateBoard() }
+            }
+        }
         defaultLiveStartPending = savedInstanceState?.getBoolean(KEY_DEFAULT_LIVE_PENDING) == true
         scanAfterPermissionGrant = savedInstanceState?.getBoolean(KEY_SCAN_AFTER_PERMISSION) == true
         liveNotificationDenied = savedInstanceState?.getBoolean(KEY_LIVE_NOTIFICATION_DENIED) == true

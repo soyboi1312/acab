@@ -432,7 +432,10 @@ class AcabLinkService : Service() {
                 // An OTA-only hold never owns location. Adding the location type merely because
                 // permission exists would make a valid background connected-device OTA fail the
                 // Android 14 while-in-use location gate.
-                if (ble.driveModeOn && hasLocationPermission()) {
+                // Nor a Live Mode a presence wake started with no activity up (Android 14+ refuses
+                // the location type to a background start); the app's next foreground re-starts
+                // this service with it (AcabBleManager.driveStartedInBackground).
+                if (ble.driveModeOn && hasLocationPermission() && !ble.driveStartedInBackground) {
                     types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                 }
                 startForeground(NOTIF_ID, n, types)

@@ -1310,6 +1310,20 @@ internal fun shouldOwnLocation(
 ): Boolean = locationGranted && state == ConnState.READY &&
     (appForegrounded || (driveMode && driveServiceActive))
 
+/** Whether a companion presence wake (BoardPresenceService) should reconnect the board and bring
+ * Live Mode back. Only for the remembered board, only while the user still wants Live Mode, and
+ * only when this process holds no session of its own: a wake also arrives while linked (the link
+ * itself counts as present) and while an auto-reconnect is already chasing the board. */
+internal fun presenceWakeResumes(
+    address: String,
+    rememberedAddress: String?,
+    liveModeWanted: Boolean,
+    demoMode: Boolean,
+    state: ConnState,
+    hasLink: Boolean,
+): Boolean = rememberedAddress != null && address.equals(rememberedAddress, ignoreCase = true) &&
+    liveModeWanted && !demoMode && state == ConnState.DISCONNECTED && !hasLink
+
 /** Automatic service/link teardown suspends the surface without rewriting the user's preference.
  * Only an explicit off action turns the persisted intent off. */
 internal fun liveModeWantedAfterStop(currentWanted: Boolean, userRequestedStop: Boolean): Boolean =
@@ -3332,6 +3346,10 @@ class AcabBleManager(private val context: Context) {
         }
         if (scanPausedInBackground && _state.value == ConnState.SCANNING) beginScan()
         refreshRememberedBoard()   // back from Android settings: a removed bond drops the row
+        if (driveStartedInBackground) {
+            driveStartedInBackground = false
+            if (_driveMode.value) AcabLinkService.start(context)   // a repeat start, now with the location type
+        }
         syncLocationOwnership()
     }
 
@@ -4141,6 +4159,9 @@ class AcabBleManager(private val context: Context) {
         // so onConnectionStateChange treats the coming STATE_DISCONNECTED as deliberate, and cancel
         // any auto-reconnect already armed.
         userInitiatedDisconnect = true
+        // Nor a presence wake after a later process death. MainActivity turns observing back on
+        // the next time Live Mode runs on a ready link (BoardPresence).
+        rememberedBoard?.let { BoardPresence.stopObserving(context, it.address) }
         autoReconnecting = false
         // A client with no established link fires NO STATE_DISCONNECTED callback when cancelled,
         // so its cleanup would never run: the UI would hang on "Connecting…"/"Pairing…" and the
@@ -4209,6 +4230,39 @@ class AcabBleManager(private val context: Context) {
         _driveMode.value = false
         syncLocationOwnership()
         AcabLinkService.stop(context)
+    }
+
+    /** Live Mode was started by a presence wake with no activity up, so its service has no
+     *  location type: Android 14+ refuses that type to a service started from the background.
+     *  onAppForeground re-issues the start, which adds it. Read by AcabLinkService. */
+    @Volatile var driveStartedInBackground = false
+        private set
+
+    /** The board a presence wake would bring back; MainActivity asks Android to associate it. */
+    val rememberedBoardAddress: String? get() = rememberedBoard?.address
+
+    /** Android saw [address] (BoardPresenceService), possibly after ending this process. The iOS
+     *  twin is BLEManager.adoptRestoredPeripherals: re-arm the remembered board through the
+     *  unexpected-drop reconnect and bring Live Mode back, showing "Reconnecting…" until READY,
+     *  with autoReconnect's 120 s window ending the service if the board never links. Runs after
+     *  the startup store load, which connect() also waits for, since the link files into it. */
+    fun onBoardPresent(address: String) {
+        scope.launch {
+            persistLoadJob?.join()
+            withContext(Dispatchers.Main) {
+                val held = rememberedBoard ?: return@withContext
+                if (!presenceWakeResumes(address, held.address, _driveModeWanted.value,
+                        _demoMode.value, _state.value, gatt != null)) return@withContext
+                if (!hasConnectPermission() || !hasScanPermission() ||
+                    runCatching { adapter?.isEnabled != true }.getOrDefault(true)) return@withContext
+                val device = runCatching { adapter?.getRemoteDevice(held.address) }.getOrNull()
+                    ?: return@withContext
+                autoReconnect(device, held.name)
+                if (_state.value != ConnState.CONNECTING || _driveMode.value) return@withContext
+                driveStartedInBackground = !appForegrounded
+                if (!startDriveMode()) driveStartedInBackground = false
+            }
+        }
     }
 
     /** Hide details, locked or not: the Live Mode notification shows only the generic face and

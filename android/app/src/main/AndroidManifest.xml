@@ -56,6 +56,14 @@
          and avoids the Play Console background-location declaration. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
+    <!-- Live Mode back after Android ends the process (BoardPresence): with the board associated
+         through CompanionDeviceManager, Android wakes BoardPresenceService when the board shows up
+         and lets the app restart its foreground service from the background. Both are normal
+         (install-time) permissions, API 31+. -->
+    <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
+
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
 
     <!-- allowBackup=false: the detections file (MACs + capture GPS + timestamps) and the
@@ -103,6 +111,17 @@
             android:name=".ble.AcabLinkService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|location" />
+
+        <!-- Woken by Android when the associated board shows up (BoardPresence). -->
+        <service
+            android:name=".ble.BoardPresenceService"
+            android:exported="true"
+            android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE"
+            tools:targetApi="s">
+            <intent-filter>
+                <action android:name="android.companion.CompanionDeviceService" />
+            </intent-filter>
+        </service>
 
         <!-- Nordic DFU library's worker service (updates the nRF co-processor over BLE). It runs
              as a connectedDevice foreground service for the ~20s of a transfer. -->
