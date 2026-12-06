@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Beacons App Store screenshots: one 1320x2868 (iPhone 6.9") frame per ?shot=<name>, a headline
+     and a line over the real screen. render.sh renders every shot in shots/; captions live below. -->
+<style>
+@font-face { font-family: "Space Grotesk"; font-weight: 700; src: url(../Beacons/Resources/Fonts/SpaceGrotesk-Bold.ttf); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 500; src: url(../Beacons/Resources/Fonts/JetBrainsMono-Medium.ttf); }
+html, body { margin: 0; width: 1320px; height: 2868px; overflow: hidden; background: #000; }
+.frame { position: relative; width: 1320px; height: 2868px;
+  background: radial-gradient(1500px 1100px at 50% 0%, rgba(255,106,94,.22), transparent 70%), #000; }
+.copy { position: absolute; top: 140px; left: 110px; right: 110px; text-align: center; }
+h1 { margin: 0; font: 700 108px/1.04 "Space Grotesk"; letter-spacing: -.03em; color: #fff; text-wrap: balance; }
+p { margin: 34px auto 0; max-width: 1060px; font: 400 48px/1.34 -apple-system, system-ui; color: #AEAEB2; text-wrap: balance; }
+.tag { margin-top: 30px; font: 500 26px/1 "JetBrains Mono"; letter-spacing: .16em; color: #8E8E93; text-transform: uppercase; }
+.shot { position: absolute; top: 700px; left: 177px; width: 966px; border-radius: 130px; overflow: hidden;
+  box-shadow: 0 0 0 4px #2C2C2E, 0 50px 120px rgba(0,0,0,.7), 0 0 220px rgba(255,106,94,.22); }
+.shot img { display: block; width: 100%; }
+</style>
+<div class="frame">
+  <div class="copy"><h1 id="h"></h1><p id="s"></p><div class="tag" id="t"></div></div>
+  <div class="shot"><img id="i"></div>
+</div>
+<script>
+// shot file name (no .png): [headline, line, true when the shot runs on sample data]
+const CAPTIONS = {
+  "1-status":     ["See who’s watching.", "Your beacon counts the cameras, trackers and drones broadcasting around you.", true],
+  "2-map":        ["Know where they are.", "Every detection is pinned where you passed it.", true],
+  "3-detail":     ["Know what it is.", "Plate readers, body cams, smart glasses, each with how it was matched and how sure the match is.", true],
+  "4-log":        ["Every hit, kept.", "Search by name, MAC or vendor. Watch the ones that matter, mute the ones you trust.", true],
+  "5-lockscreen": ["Leave it in your pocket.", "Live Mode keeps the nearby count on your Lock Screen.", false],
+  "6-beacon":     ["The beacon does the listening.", "A small receiver hears Bluetooth and Wi-Fi around you. It only listens: it never jams, spoofs or interferes.", true],
+};
+const shot = new URLSearchParams(location.search).get("shot");
+const [headline, line, sample] = CAPTIONS[shot];
+document.getElementById("h").textContent = headline;
+document.getElementById("s").textContent = line;
+document.getElementById("t").textContent = sample ? "sample data shown" : "";
+document.getElementById("i").src = `shots/${shot}.png`;
+</script>

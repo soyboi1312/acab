@@ -39,6 +39,11 @@ ios/Beacons/Beacons.entitlements
 ios/BeaconsWidget/BeaconsWidget.entitlements
 ios/BeaconsWidget/Info.plist
 
+# App Store art: frames.html and render.sh are committed; the screenshots (one is a real Lock
+# Screen) and the rendered frames stay local. render.sh says how to recapture and rebuild them.
+ios/store-art/shots/
+ios/store-art/out/
+
 # OTA image-signing PRIVATE keys: keep offline, NEVER commit. Only the public key
 # (lib/acab_core/ota_pubkey.h) ships. Losing this key just means re-keying + a web-flash.
 firmware/tools/ota_signing/*.pem

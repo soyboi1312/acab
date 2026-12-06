@@ -383,7 +383,7 @@ struct RootView: View {
     /// is simply outside the shell's safe area, so no inset bookkeeping is needed.
     @ViewBuilder private var topBanners: some View {
         let reconnecting = hasMountedMain && ble.isReconnecting
-        let sampleData = hasMountedMain && ble.demoMode
+        let sampleData = hasMountedMain && ble.demoMode && !debugHideSampleBanner
         if reconnecting || sampleData || ble.offlineSyncBanner != nil {
             let transition = pinnedBannerMotion(reduceMotion: reduceMotion).transition
             VStack(spacing: 8) {
@@ -425,6 +425,14 @@ struct RootView: View {
         #endif
     }
 }
+
+#if DEBUG
+/// `-noSampleBanner`: App Store screenshots run on sample data and say so in their caption
+/// (ios/store-art), so the frame shows the app without the sample banner.
+private let debugHideSampleBanner = ProcessInfo.processInfo.arguments.contains("-noSampleBanner")
+#else
+private let debugHideSampleBanner = false
+#endif
 
 /// The sample banner's words, one message and one button, identical on both apps. TWIN: Android
 /// MainScreen.kt `SAMPLE_BANNER_MESSAGE` / `SAMPLE_BANNER_EXIT_LABEL`. Sample tour card 3 names
