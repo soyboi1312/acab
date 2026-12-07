@@ -2011,6 +2011,9 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var detections: [Detection] = []
     /// Evidence/log projection. Active mute rules hide rows elsewhere, not from prior history.
     @Published private(set) var logDetections: [Detection] = []
+    /// Board status frames decoded (the sample frame never counts). Not @Published: the refresh
+    /// spin reads it once per turn. TWIN: Android AcabBleManager.statusFrames.
+    private(set) var statusFrames = 0
     @Published private(set) var status: DeviceStatus? {
         didSet {
             // Every writer of a status passes here (a board's frame, the sample frame and its
@@ -7729,6 +7732,7 @@ final class BLEManager: NSObject, ObservableObject {
             motorolaSupported = moto != nil
             motorolaOn = moto ?? true
             let previousEnabled = lastPushedEnabled
+            statusFrames &+= 1
             status = s
             stampRememberedBoardKind(from: s)   // a prefix check per frame; writes once per board
             nrfHandleStatusUpdate(s)

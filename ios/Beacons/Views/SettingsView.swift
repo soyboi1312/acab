@@ -586,6 +586,9 @@ struct DeviceView: View {
     // default layout is untouched.
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The header refresh's busy span and the arrows' angle (refreshBoardStatus).
+    @State private var refreshSpinning = false
+    @State private var refreshAngle = 0.0
 
     init(openDetectorsToken: Int = 0, openNotifyToken: Int = 0, openLiveModeToken: Int = 0,
          initialSegment: BeaconSegment? = nil) {
@@ -729,14 +732,48 @@ struct DeviceView: View {
         token > handledWatermark
     }
 
-    /// Ask the board for a fresh status frame right now, instead of waiting for the next periodic
-    /// notify. Same gate, action, label and hints the old header button had.
-    private var refreshButton: some View {
-        Button { ble.otaRereadStatus() } label: {
-            Image(systemName: "arrow.triangle.2.circlepath")
+    /// One turn of the refresh arrows. TWIN: Android REFRESH_TURN_MS in DeviceScreen.kt.
+    static let refreshTurnSeconds = 0.8
+
+    /// Whether the refresh arrows start another turn. TWIN: Android keepRefreshSpinning.
+    static func keepRefreshSpinning(framesAtTap: Int, framesNow: Int, canRefresh: Bool,
+                                    turns: Int) -> Bool {
+        framesNow == framesAtTap && canRefresh && turns < 6
+    }
+
+    /// The header refresh tap: one status read, then whole turns (keepRefreshSpinning).
+    /// TWIN: Android DeviceScreen's refreshNow.
+    private func refreshBoardStatus() {
+        guard !refreshSpinning else { return }
+        refreshSpinning = true
+        let framesAtTap = ble.statusFrames
+        ble.otaRereadStatus()
+        Task {
+            var turns = 0
+            repeat {
+                if !reduceMotion {
+                    withAnimation(.linear(duration: Self.refreshTurnSeconds)) { refreshAngle += 360 }
+                }
+                try? await Task.sleep(for: .seconds(Self.refreshTurnSeconds))
+                turns += 1
+            } while Self.keepRefreshSpinning(framesAtTap: framesAtTap, framesNow: ble.statusFrames,
+                                             canRefresh: canRefreshBoardStatus, turns: turns)
+            refreshSpinning = false
         }
-        .disabled(!canRefreshBoardStatus)
+    }
+
+    /// Ask the board for a fresh status frame right now, instead of waiting for the next periodic
+    /// notify. Same label and hints the old header button had. The arrows turn until the reply
+    /// lands (refreshBoardStatus), and VoiceOver hears "Refreshing" meanwhile; with Reduce Motion
+    /// the button dims for that span instead.
+    private var refreshButton: some View {
+        Button(action: refreshBoardStatus) {
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .rotationEffect(.degrees(refreshAngle))
+        }
+        .disabled(!canRefreshBoardStatus || (refreshSpinning && reduceMotion))
         .accessibilityLabel("Refresh device status")
+        .accessibilityValue(refreshSpinning ? "Refreshing" : "")
         .accessibilityHint(canRefreshBoardStatus
             ? "Requests a current status frame from the beacon."
             : "Available after the secure beacon link is ready.")

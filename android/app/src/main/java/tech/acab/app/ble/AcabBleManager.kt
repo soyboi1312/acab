@@ -3606,6 +3606,8 @@ class AcabBleManager(private val context: Context) {
     private val secureReadyGeneration = AtomicLong(0L)
     @Volatile private var secureReadyArmed = false
     private val statusRevision = AtomicLong(0L)
+    /** Board status frames ingested (the sample frame never counts). TWIN: iOS BLEManager.statusFrames. */
+    val statusFrames: Long get() = statusRevision.get()
     // True once THIS session reached READY (set in finishReady, cleared in cleanup). The
     // unexpected-drop auto-reconnect requires it: a connect that NEVER succeeded (a stale scan
     // row for a powered-off board, ~30 s status-133) must fail to the resting screen, not arm a

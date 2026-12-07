@@ -384,6 +384,16 @@ class AcabAppStateTest {
         assertTrue(shouldHandleOpenToken(token = 2, handledWatermark = 1))
     }
 
+    /** Twin of iOS DeviceViewRenderingTests.testRefreshArrowsStopOnFrameLinkLossOrCap: the refresh
+     *  arrows keep turning until a status frame lands after the tap, the link drops, or the cap. */
+    @Test
+    fun refreshArrowsStopOnFrameLinkLossOrCap() {
+        assertTrue(keepRefreshSpinning(framesAtTap = 4, framesNow = 4, canRefresh = true, turns = 1))
+        assertFalse(keepRefreshSpinning(framesAtTap = 4, framesNow = 5, canRefresh = true, turns = 1))
+        assertFalse(keepRefreshSpinning(framesAtTap = 4, framesNow = 4, canRefresh = false, turns = 1))
+        assertFalse(keepRefreshSpinning(framesAtTap = 4, framesNow = 4, canRefresh = true, turns = 6))
+    }
+
     @Test
     fun nearbyPermissionRecoveryIsImmediateAndRetained() {
         assertEquals(

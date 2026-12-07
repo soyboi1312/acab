@@ -14,6 +14,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -119,6 +122,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -185,6 +189,13 @@ private val NotificationToggleMapSaver = mapSaver<Map<Int, Boolean>>(
 
 internal fun shouldHandleOpenToken(token: Int, handledWatermark: Int): Boolean =
     token > handledWatermark
+
+/** One turn of the refresh arrows. TWIN: iOS DeviceView.refreshTurnSeconds. */
+private const val REFRESH_TURN_MS = 800
+
+/** Whether the refresh arrows start another turn. TWIN: iOS DeviceView.keepRefreshSpinning. */
+internal fun keepRefreshSpinning(framesAtTap: Long, framesNow: Long, canRefresh: Boolean, turns: Int): Boolean =
+    framesNow == framesAtTap && canRefresh && turns < 6
 
 /** One deep-link token, handled once: [action] runs only when [token] passes this call site's own
  *  saveable watermark ([shouldHandleOpenToken]), which starts at [seed]. */
@@ -2098,6 +2109,32 @@ internal fun DeviceScreen(
 
     val subScreenOpen = contribVm.open || pageToDraw != null
 
+    // Header refresh spin (keepRefreshSpinning). TWIN: iOS DeviceView.refreshBoardStatus.
+    val refreshReduceMotion = rememberReduceMotion()
+    var refreshSpinning by remember { mutableStateOf(false) }
+    val refreshAngle = remember { Animatable(0f) }
+    val refreshScope = rememberCoroutineScope()
+    val refreshEnabledNow by rememberUpdatedState(refreshEnabled)
+    val refreshNow: () -> Unit = {
+        if (!refreshSpinning) {
+            refreshSpinning = true
+            val framesAtTap = ble.statusFrames
+            ble.refreshStatus()
+            refreshScope.launch {
+                var turns = 0
+                do {
+                    if (refreshReduceMotion) delay(REFRESH_TURN_MS.toLong())
+                    else {
+                        refreshAngle.animateTo(360f, tween(REFRESH_TURN_MS, easing = LinearEasing))
+                        refreshAngle.snapTo(0f)
+                    }
+                    turns++
+                } while (keepRefreshSpinning(framesAtTap, ble.statusFrames, refreshEnabledNow, turns))
+                refreshSpinning = false
+            }
+        }
+    }
+
     // --- top bar (C7): published unconditionally, before any layout. Captures only primitives,
     // remembered values and state holders, so it does not recompose per status frame. A pushed
     // page or the composer swaps in a back arrow and its own title; that also hides refresh and
@@ -2125,8 +2162,11 @@ internal fun DeviceScreen(
                 // draws it, so the tab shows one pill, not two.
                 actions = {
                     if (!largeBar) {
-                        IconButton(onClick = { ble.refreshStatus() }, enabled = refreshEnabled) {
-                            Icon(Icons.Filled.Refresh, contentDescription = REFRESH_STATUS_DESCRIPTION)
+                        // "Refreshing" while busy: TWIN of iOS refreshButton's accessibilityValue.
+                        IconButton(onClick = refreshNow, enabled = refreshEnabled && !(refreshSpinning && refreshReduceMotion),
+                            modifier = Modifier.semantics { if (refreshSpinning) stateDescription = "Refreshing" }) {
+                            Icon(Icons.Filled.Refresh, contentDescription = REFRESH_STATUS_DESCRIPTION,
+                                modifier = Modifier.graphicsLayer { rotationZ = refreshAngle.value })
                         }
                     }
                     // Hidden while its only item would be Exit Sample Data (beaconOverflowVisible):
@@ -2139,8 +2179,8 @@ internal fun DeviceScreen(
                             if (largeBar) {
                                 DropdownMenuItem(
                                     text = { Text(REFRESH_STATUS_LABEL) },
-                                    enabled = refreshEnabled,
-                                    onClick = { overflowOpen = false; ble.refreshStatus() },
+                                    enabled = refreshEnabled && !refreshSpinning,
+                                    onClick = { overflowOpen = false; refreshNow() },
                                 )
                             }
                             overflowItems.forEach { item ->

@@ -248,6 +248,15 @@ final class DeviceViewRenderingTests: XCTestCase {
         XCTAssertTrue(DeviceView.shouldHandleOpenToken(2, handledWatermark: 1))
     }
 
+    /// Twin of Android AcabAppStateTest's keepRefreshSpinning check: the refresh arrows keep
+    /// turning until a status frame lands after the tap, the link drops, or the turn cap.
+    func testRefreshArrowsStopOnFrameLinkLossOrCap() {
+        XCTAssertTrue(DeviceView.keepRefreshSpinning(framesAtTap: 4, framesNow: 4, canRefresh: true, turns: 1))
+        XCTAssertFalse(DeviceView.keepRefreshSpinning(framesAtTap: 4, framesNow: 5, canRefresh: true, turns: 1))
+        XCTAssertFalse(DeviceView.keepRefreshSpinning(framesAtTap: 4, framesNow: 4, canRefresh: false, turns: 1))
+        XCTAssertFalse(DeviceView.keepRefreshSpinning(framesAtTap: 4, framesNow: 4, canRefresh: true, turns: 6))
+    }
+
     func testDeviceViewMaterializesWithoutMetadataCrash() {
         var hosts: [UIViewController] = []
         func mount<V: View>(_ view: V, _ size: CGSize) {
