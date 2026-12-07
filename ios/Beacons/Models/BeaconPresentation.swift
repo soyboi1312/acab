@@ -386,7 +386,7 @@ func beaconFirmwareStatusPresentation(hasCurrentStatus: Bool,
     guard revisionCompatible else {
         return BeaconFirmwareStatusPresentation(
             symbol: "exclamationmark.triangle.fill",
-            detail: "Update unavailable: this firmware listing does not match the beacon's reported board revision. No update will be offered from this listing.",
+            detail: "Update unavailable: this firmware listing does not match this beacon's model. No update will be offered from this listing.",
             tone: .warning,
             offersBrowserFlasher: false)
     }

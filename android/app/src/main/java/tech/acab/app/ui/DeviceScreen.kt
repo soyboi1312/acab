@@ -2031,22 +2031,11 @@ internal fun DeviceScreen(
         fwChecking -> "CHECKING FOR UPDATES"
         currentInstalled == null -> "BOARD STATUS UNAVAILABLE"
         fwEntry == null -> "v$currentInstalled · NOT IN CATALOG"
-        !revisionMatchesManifest -> "UPDATE BLOCKED · REVISION MISMATCH"
+        !revisionMatchesManifest -> "UPDATE BLOCKED · MODEL MISMATCH"
         else -> "v$currentInstalled · LATEST KNOWN"
     }
 
-    // Carrier revision rides on the firmware label, matching iOS boardRevSuffix, so support can
-    // tell which board is in the case without asking the owner to open it. Silent when the board
-    // does not report one: an unlabelled board reads as "we were not told", never as rev-A.
-    val fwWithRev = status?.firmwareLabel?.let { label ->
-        // The rev-B fw label already ends in "rev-B", so appending the badge there
-        // prints "... rev-B · rev-B". Only add it when the label does not already name
-        // this rev (rev-A's label is just "beacon board", so it still gets the badge).
-        if ((boardRev == "A" || boardRev == "B") &&
-            !label.lowercase().contains("rev-${boardRev.lowercase()}"))
-            "$label · rev-$boardRev" else label
-    }
-    val heroStatus = beaconHeroStatusLine(connectionPresentation, demo = demo, firmware = fwWithRev)
+    val heroStatus = beaconHeroStatusLine(connectionPresentation, demo = demo, firmware = status?.productLabel)
 
     // The one call of the row presenter, per segment. The regular-width layout asks for both.
     fun beaconRowsFor(forSegment: BeaconSegment) = beaconRows(
@@ -3177,7 +3166,7 @@ private fun FirmwareCard(
                 Text(if (revisionCompatible) "v$latest" else "-",
                     color = if (outdated || !revisionCompatible) Acab.warn else Acab.dim,
                     fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Kicker(if (revisionCompatible) "LATEST KNOWN" else "REVISION MISMATCH")
+                Kicker(if (revisionCompatible) "LATEST KNOWN" else "MODEL MISMATCH")
             }
         }
         HorizontalDivider(color = Acab.line)
@@ -3198,7 +3187,7 @@ private fun FirmwareCard(
             // beaconFirmwareStatusPresentation, and ABOVE `outdated` on purpose: no browser
             // flasher button follows, because that link goes to the disagreeing listing's page.
             !revisionCompatible -> Text(
-                "Update unavailable: this firmware listing does not match the beacon's reported board revision. No update will be offered from this listing.",
+                "Update unavailable: this firmware listing does not match this beacon's model. No update will be offered from this listing.",
                 color = Acab.warn, fontSize = 11.sp,
             )
 

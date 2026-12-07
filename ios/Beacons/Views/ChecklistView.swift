@@ -258,7 +258,7 @@ struct ChecklistView: View {
         let detectorsOn = (count ?? 0) > 0
         return Section {
             GroupedRow(title: FirstRunTour.checklistRowTitles[0],
-                       subtitle: frame.map { "\($0.firmwareLabel) \u{00B7} firmware \($0.version)" }) {
+                       subtitle: frame.map { "\($0.productLabel) \u{00B7} firmware \($0.version)" }) {
                 if preview { rowGlyph("lock.fill") } else { checkGlyph(paired) }
             }
             .accessibilityValue(preview ? "" : (paired ? "done" : "not yet"))

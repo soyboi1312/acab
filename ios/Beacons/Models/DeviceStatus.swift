@@ -362,6 +362,18 @@ extension DeviceStatus {
         return parts.count > 1 ? parts.dropLast().joined(separator: " ") : firmware
     }
 
+    /// The board as people name it: beacon slim or beacon battery for a beacon board, otherwise the
+    /// fw label. Never a board revision: rev-C slim boards report "A" like rev-A, and the battery
+    /// image's fw label ends in "rev-B" (older firmware may not send `rev`, so the label decides
+    /// then). TWIN: Android DeviceStatus.productLabel.
+    var productLabel: String {
+        switch boardRev {
+        case "A": return "beacon slim"
+        case "B": return "beacon battery"
+        default: return firmwareLabel.lowercased().contains("rev-b") ? "beacon battery" : firmwareLabel
+        }
+    }
+
     /// True for a Mesh-Detect board (no buzzer; its fw label starts "mesh-detect").
     var isMeshDetect: Bool { firmware.hasPrefix("mesh-detect") }
 

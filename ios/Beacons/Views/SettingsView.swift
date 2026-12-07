@@ -1547,7 +1547,7 @@ struct DeviceView: View {
     // MARK: row values (all live state, terse ALL-CAPS; each is a GroupedRow value)
     /// TWIN: android DeviceScreen.kt, the Firmware row's `firmwareRowKicker` `when` - the five arms below
     /// are its five, byte for byte, in the same order (CHECKING FOR UPDATES / BOARD STATUS
-    /// UNAVAILABLE / NOT IN CATALOG / UPDATE BLOCKED · REVISION MISMATCH / LATEST KNOWN). The
+    /// UNAVAILABLE / NOT IN CATALOG / UPDATE BLOCKED · MODEL MISMATCH / LATEST KNOWN). The
     /// third arm deliberately says UNAVAILABLE, not the scanLabel's "WAITING FOR BOARD STATUS":
     /// it also covers a reconnect and a dropped link, where nothing is being waited for.
     private var firmwareRowKicker: String {
@@ -1558,7 +1558,7 @@ struct DeviceView: View {
         guard fwEntry != nil else { return "v\(installed) \u{00B7} NOT IN CATALOG" }
         // Same string Android's Firmware row uses, and ahead of the healthy arm: a listing we refuse
         // to flash from is not "latest known".
-        if !revisionMatchesManifest { return "UPDATE BLOCKED \u{00B7} REVISION MISMATCH" }
+        if !revisionMatchesManifest { return "UPDATE BLOCKED \u{00B7} MODEL MISMATCH" }
         // No UPDATE READY arm, matching Android's Firmware row: this row is only listed when
         // `updateExists` is false (beaconRows' firmwareVisible), and any available, running or
         // terminal update makes that true and promotes the banner in its place, so such an arm
@@ -1761,7 +1761,7 @@ struct DeviceView: View {
               !ble.combinedState.isRunning else {
             return radioPresentation.scanLabel
         }
-        return "\(radioPresentation.connectionLabel) · \(status.firmwareLabel)\(boardRevSuffix)"
+        return "\(radioPresentation.connectionLabel) · \(status.productLabel)"
     }
 
     /// A drawn battery gauge (outline, cap, a fill as wide as the charge) and "NN%": a level you
@@ -1919,17 +1919,6 @@ struct DeviceView: View {
     private var fwLabel: String { ble.status?.firmwareLabel ?? "" }
     // The manifest entry for this board, if the manifest lists it.
     private var fwEntry: FirmwareManifest.Build? { manifest.entry(forFwLabel: fwLabel) }
-    // Carrier revision, shown next to the fw label so support can tell which board is in the case
-    // without opening it. Silent when the board does not report it (older/single-radio firmware) -
-    // an unlabelled board reads as "we were not told", not as rev-A.
-    private var boardRevSuffix: String {
-        guard let r = ble.status?.boardRev, r == "A" || r == "B" else { return "" }
-        // The rev-B fw label already ends in "rev-B", so appending the badge there prints
-        // "... rev-B · rev-B". Only add it when the label does not already name this rev
-        // (rev-A's label is just "beacon board", so it still gets the badge).
-        if (ble.status?.firmwareLabel ?? "").lowercased().contains("rev-\(r.lowercased())") { return "" }
-        return " · rev-\(r)"
-    }
     // Belt-and-braces OTA revision gate; the rule and its reasons live in
     // FirmwareVersionPolicy.revisionMatches, which startFirmwareUpdate applies too.
     private var revisionMatchesManifest: Bool {
@@ -2005,7 +1994,7 @@ struct DeviceView: View {
                         .font(ACABTheme.font(.title3, weight: .semibold))
                         .foregroundStyle(outdated || !revisionMatchesManifest
                                          ? ACABTheme.warn : ACABTheme.dim)
-                    Kicker(revisionMatchesManifest ? "LATEST KNOWN" : "REVISION MISMATCH")
+                    Kicker(revisionMatchesManifest ? "LATEST KNOWN" : "MODEL MISMATCH")
                 }
             }
             Divider().overlay(ACABTheme.line)

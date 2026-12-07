@@ -342,7 +342,7 @@ final class BeaconPresentationTests: XCTestCase {
             revisionCompatible: false)
         XCTAssertEqual(
             blocked.detail,
-            "Update unavailable: this firmware listing does not match the beacon's reported board revision. No update will be offered from this listing.")
+            "Update unavailable: this firmware listing does not match this beacon's model. No update will be offered from this listing.")
         XCTAssertFalse(blocked.offersBrowserFlasher)
         XCTAssertEqual(blocked.tone, .warning)
     }

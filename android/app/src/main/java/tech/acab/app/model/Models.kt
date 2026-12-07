@@ -716,6 +716,16 @@ data class DeviceStatus(
     /** `fw` with the trailing version stripped ("beacon board 1.7" -> "beacon board"). */
     val firmwareLabel: String get() = firmware.substringBeforeLast(' ', firmware)
 
+    /** The board as people name it: beacon slim or beacon battery for a beacon board, otherwise
+     *  the fw label. Never a board revision: rev-C slim boards report "A" like rev-A, and the
+     *  battery image's fw label ends in "rev-B" (older firmware may not send `rev`, so the label
+     *  decides then). TWIN: iOS DeviceStatus.productLabel. */
+    val productLabel: String get() = when (boardRev) {
+        "A" -> "beacon slim"
+        "B" -> "beacon battery"
+        else -> if (firmwareLabel.lowercase().contains("rev-b")) "beacon battery" else firmwareLabel
+    }
+
     /** True for a Mesh-Detect board (no buzzer; its fw label starts "mesh-detect"). */
     val isMeshDetect: Boolean get() = firmware.startsWith("mesh-detect")
 

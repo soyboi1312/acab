@@ -599,7 +599,7 @@ internal fun ChecklistSheet(
                 modifier = if (preview) Modifier.semantics(mergeDescendants = true) {}
                            else Modifier.checklistState(paired),
                 supporting = if (frame != null) {
-                    { Kicker("${frame.firmwareLabel} · firmware ${frame.version}") }
+                    { Kicker("${frame.productLabel} · firmware ${frame.version}") }
                 } else null,
                 leading = {
                     if (preview) Icon(Icons.Filled.Lock, contentDescription = null, tint = scheme.onSurfaceVariant)

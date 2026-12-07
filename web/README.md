@@ -10,9 +10,9 @@ ESP32-C5 images (Seeed XIAO ESP32-C5, Espressif ESP32-C5-DevKitC-1), so anyone b
 hardware themselves has a no-toolchain way to flash it.
 
 **The beacon you buy is not flashed from here.** It ships pre-flashed and takes its
-updates over Bluetooth from the app, and its USB recovery images are board-revision
+updates over Bluetooth from the app, and its USB recovery images are model
 specific and live on their own pages:
-[rev-A](https://soyboi.tech/flash.html) (slim model) and [rev-B](https://soyboi.tech/flash-revb.html) (battery model).
+[beacon slim](https://soyboi.tech/flash.html) and [beacon battery](https://soyboi.tech/flash-revb.html).
 Both beacon products are chipFamily ESP32-S3, exactly like the S3 builds here, so ESP
 Web Tools cannot refuse a wrong image for us. Routing people in copy is the only guard
 there is, which is why `index.html` opens with a caution box that names both pages. The two
@@ -99,7 +99,7 @@ copies the `web/` folder up to GitHub Pages any time something in it changes, an
 the live copy lands at https://soyboitech.github.io/beacons/.
 
 That github.io URL is this page's public address. The sibling site's `soyboi.tech/flash.html`
-installs `firmware/manifest-beacon.json`, the rev-A beacon image. Its "other supported hardware"
+installs `firmware/manifest-beacon.json`, the beacon slim image. Its "other supported hardware"
 section links here using `#oui-spy` and `#mesh-detect`, which identify the matching installer
 cards. Keep those IDs stable. The USB manifests and firmware parts for these boards stay here;
 the sibling page provides discovery links. If you fork this, switch Pages on under
