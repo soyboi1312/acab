@@ -15,6 +15,12 @@ struct FirstRunTourView: View {
         let note: String?
     }
 
+    #if targetEnvironment(macCatalyst)
+    private static let followHitBody = "tap a category on Status to open its filtered Log, tap a row for the full details, and use Map to see where this Mac heard each example."
+    #else
+    private static let followHitBody = "tap a category on Status to open its filtered Log, tap a row for the full details, and use Map to see where your phone heard each example."
+    #endif
+
     private let sampleCards: [Card] = [
         Card(glyph: "dot.radiowaves.left.and.right",
              title: "this is sample data",
@@ -22,7 +28,7 @@ struct FirstRunTourView: View {
              note: "sample settings are safe to explore. they do not configure hardware or replace the setup checklist shown when your real beacon connects."),
         Card(glyph: "list.bullet.rectangle",
              title: "follow a sample hit",
-             body: "tap a category on Status to open its filtered Log, tap a row for the full details, and use Map to see where your phone heard each example.",
+             body: Self.followHitBody,
              note: "the examples cover ALPR, a drone, body camera, tracker, recording glasses, and a network camera."),
         Card(glyph: "switch.2",
              title: "leave whenever you are ready",
@@ -165,7 +171,11 @@ enum FirstRunTour {
     /// The checklist sheet's title. TWIN: Android FirstRunTour.CHECKLIST_TITLE_TEMPLATE.
     static let checklistTitle = "your {noun} is listening"
     /// The line under the title. TWIN: Android FirstRunTour.CHECKLIST_SUBTITLE_TEMPLATE.
+    #if targetEnvironment(macCatalyst)
+    static let checklistSubtitle = "detection is already active. these optional Mac and {noun} features can be changed later under Beacon."
+    #else
     static let checklistSubtitle = "detection is already active. these optional phone and {noun} features can be changed later under Beacon."
+    #endif
     /// The replay's preview line (J7), drawn under the subtitle only when the replay has no live
     /// board to describe (sample data, or no board connected: checklistIsPreview). It says the
     /// sheet is a picture of the post-connect state, so the unticked facts and the default-detector
@@ -193,7 +203,11 @@ enum FirstRunTour {
     #endif
     /// The checklist's fixed row titles, in row order (the detectors row is counted, so it is
     /// built at runtime and is not here). TWIN: Android FirstRunTour.CHECKLIST_ROW_TITLES.
+    #if targetEnvironment(macCatalyst)
+    static let checklistRowTitles = ["Paired over encrypted Bluetooth", "Location", "Mac notifications", "Live Mode", "Offline buffer"]
+    #else
     static let checklistRowTitles = ["Paired over encrypted Bluetooth", "Location", "Phone notifications", "Live Mode", "Offline buffer"]
+    #endif
 
     /// What the tour's page indicator speaks for the card at `page` (zero-based) of `count`: the
     /// "step N of 3" the cards once drew as text (P3-12), now the dots' accessibility value only.

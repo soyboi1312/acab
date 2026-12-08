@@ -134,7 +134,37 @@ def repo_root():
 
 def read_local(rel):
     with open(os.path.join(repo_root(), rel), encoding="utf-8") as f:
-        return f.read()
+        text = f.read()
+    return iphone_source(text) if rel.endswith(".swift") else text
+
+
+_MAC_FENCE = re.compile(r"\s*#if\s+(!?)targetEnvironment\(macCatalyst\)\s*(?://.*)?$")
+
+
+def iphone_source(text):
+    """A Swift file as the iPhone build compiles it: every `#if targetEnvironment(macCatalyst)`
+    and `#if !targetEnvironment(macCatalyst)` loses its Mac arm and its directive lines. The pins
+    here compare the iPhone app with Android, and the Mac Catalyst build's own wording has no
+    Android twin; read raw, a Mac arm is a second declaration of a pinned name, or a line that
+    splits a pinned arm sequence. Other #if blocks pass through untouched."""
+    out, stack = [], []   # per open #if: None (not a Mac fence) or whether its current arm is iPhone's
+    for line in text.split("\n"):
+        directive = line.strip()
+        if directive.startswith("#if"):
+            fence = _MAC_FENCE.match(line)
+            stack.append(fence.group(1) == "!" if fence else None)
+            if fence:
+                continue
+        elif directive.startswith("#elseif") and stack and stack[-1] is not None:
+            raise ValueError("#elseif on a Mac Catalyst fence: iphone_source cannot tell its arms apart")
+        elif directive.startswith("#else") and stack and stack[-1] is not None:
+            stack[-1] = not stack[-1]
+            continue
+        elif directive.startswith("#endif") and stack and stack.pop() is not None:
+            continue
+        if False not in stack:
+            out.append(line)
+    return "\n".join(out)
 
 
 def latest_release(repo):

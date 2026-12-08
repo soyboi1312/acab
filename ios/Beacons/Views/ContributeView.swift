@@ -482,12 +482,21 @@ struct ContributeView: View {
     // ContributionCsv): the phone's own position, the drone AIRCRAFT's broadcast position, and
     // the drone OPERATOR's broadcast position - the last locates a person, so it defaults off.
     @ViewBuilder private var locationToggles: some View {
+        #if targetEnvironment(macCatalyst)
+        toggleRow("Include where I made this observation",
+                  "Off by default. This Mac's location is removed from the export.",
+                  $includeObserverLocation)
+        toggleRow("Include drone aircraft locations",
+                  "Only affects drone rows. The aircraft position from its Remote ID broadcast, not this Mac.",
+                  $includeDroneLocation)
+        #else
         toggleRow("Include where I made this observation",
                   "Off by default. Your phone's location is removed from the export.",
                   $includeObserverLocation)
         toggleRow("Include drone aircraft locations",
                   "Only affects drone rows. The aircraft position from its Remote ID broadcast, not your phone.",
                   $includeDroneLocation)
+        #endif
         toggleRow("Include drone operator locations",
                   "The operator position from the same broadcast. Off by default because it can reveal a person's location.",
                   $includeOperatorLocation)

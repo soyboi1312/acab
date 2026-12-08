@@ -1257,19 +1257,33 @@ struct DetectionDetailView: View {
                             .clipShape(RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    #if targetEnvironment(macCatalyst)
+                    .accessibilityLabel(hasTrackerTrail
+                                        ? "Open in Map. Mac breadcrumb trail, this session."
+                                        : "Open in Map")
+                    #else
                     .accessibilityLabel(hasTrackerTrail
                                         ? "Open in Map. Phone breadcrumb trail, this session."
                                         : "Open in Map")
+                    #endif
                 } else {
                     mapThumbnail(coord)
                         .clipShape(RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
                 }
                 if hasTrackerTrail {
+                    #if targetEnvironment(macCatalyst)
+                    Label("Mac breadcrumb trail · this session",
+                          systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                        .font(ACABTheme.font(.footnote))
+                        .foregroundStyle(ACABTheme.dim)
+                        .accessibilityLabel("Mac breadcrumb trail, this session only")
+                    #else
                     Label("Phone breadcrumb trail · this session",
                           systemImage: "point.topleft.down.curvedto.point.bottomright.up")
                         .font(ACABTheme.font(.footnote))
                         .foregroundStyle(ACABTheme.dim)
                         .accessibilityLabel("Phone breadcrumb trail, this session only")
+                    #endif
                 }
                 // The thumbnail draws the operator marker exactly when pilotCoordinate is
                 // non-nil (mapThumbnail), so the caption shares that gate. TWIN: android
@@ -1698,7 +1712,11 @@ struct DetectionDetailView: View {
     }
 
     private var muteExplanation: String {
+        #if targetEnvironment(macCatalyst)
+        var text = "Existing log history is kept. Permanent mutes silence the app and beacon. Timed and place mutes are enforced by this Mac, so the beacon can still sound."
+        #else
         var text = "Existing log history is kept. Permanent mutes silence the app and beacon. Timed and place mutes are enforced by this phone, so the beacon can still sound."
+        #endif
         // Both caveats are about the entry this mute will write, not about the row: see
         // muteEntryCaveats. TWIN: android DetailScreen.kt ScopedMuteDialog, identical strings.
         let caveats = muteEntryCaveats(for: d, replacing: muteRule)

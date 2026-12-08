@@ -795,7 +795,11 @@ private let mapActiveTimer = Timer.publish(every: 1, on: .main, in: .common).aut
 struct MapTabView: View {
     /// The Map options "phone breadcrumb trails" toggle's subline. BYTE-IDENTICAL to android
     /// MapScreen.kt `MAP_BREADCRUMB_TOGGLE_SUBLINE`.
+    #if targetEnvironment(macCatalyst)
+    static let breadcrumbToggleSubline = "draws this Mac's path while the beacon kept hearing a tracker. kept in memory for this session only."
+    #else
     static let breadcrumbToggleSubline = "draws your phone's path while the beacon kept hearing a tracker. kept in memory for this session only."
+    #endif
     /// The info button's spoken suffix while the known-ALPR dataset downloads (see
     /// `mapLegendAccessibilityValue`). BYTE-IDENTICAL to android MapScreen.kt
     /// `MAP_LEGEND_LOADING_STATE`.
@@ -2581,7 +2585,11 @@ struct MapTabView: View {
     private func mapAccessibilityLabel(_ snap: MapSnapshot) -> String {
         if snap.totalLocated == 0 {
             if snap.spokenLocationDenied {
+                #if targetEnvironment(macCatalyst)
+                return "Map. The app cannot record where this Mac heard detections while Location is off. Drones that broadcast Remote ID coordinates can still appear."
+                #else
                 return "Map. The app cannot record where your phone heard detections while Location is off. Drones that broadcast Remote ID coordinates can still appear."
+                #endif
             }
             // Two explicit arms, not an interpolated window word, so each runtime string can be
             // read here. "forty-five" and "fifteen" are hardcoded: MapPinRulesTests pins
@@ -3029,8 +3037,13 @@ struct MapTabView: View {
                         // so). BYTE-IDENTICAL to Android's GroupedSwitchRow headline in
                         // MapScreen.kt (the Map options sheet) - same words AND same case, so
                         // the two map options sheets cannot drift on this row.
+                        #if targetEnvironment(macCatalyst)
+                        Toggle("Mac breadcrumb trails", isOn: $showBreadcrumbs)
+                            .font(ACABTheme.font(.body))
+                        #else
                         Toggle("phone breadcrumb trails", isOn: $showBreadcrumbs)
                             .font(ACABTheme.font(.body))
+                        #endif
                         // The toggle's own subline, what it draws and how long it is kept.
                         // FollowEvidence.scopeLine stays with the dossier's Seen with you panel.
                         Text(MapTabView.breadcrumbToggleSubline)
@@ -3866,10 +3879,17 @@ struct MapTabView: View {
                   : emptyBecauseHistoryScope ? "clock.arrow.circlepath" : "mappin.slash")
                 .font(ACABTheme.font(.title)).foregroundStyle(ACABTheme.faint)
             if emptyBecausePermission {
+                #if targetEnvironment(macCatalyst)
+                Text("Location is off, so the app can't record where this Mac heard detections. Drones that broadcast Remote ID coordinates can still appear on the map.")
+                    .font(ACABTheme.font(.subheadline, weight: .medium)).foregroundStyle(ACABTheme.dim)
+                    .multilineTextAlignment(.center).frame(maxWidth: 260)
+                    .fixedSize(horizontal: false, vertical: true)
+                #else
                 Text("Location is off, so the app can't record where your phone heard detections. Drones that broadcast Remote ID coordinates can still appear on the map.")
                     .font(ACABTheme.font(.subheadline, weight: .medium)).foregroundStyle(ACABTheme.dim)
                     .multilineTextAlignment(.center).frame(maxWidth: 260)
                     .fixedSize(horizontal: false, vertical: true)
+                #endif
                 // "Open Settings" and "Show All History" are verbatim, in button title case: the
                 // same literals as the empty card in Android's MapScreen.kt.
                 Button(action: openAppSettings) { emptyBannerAction("Open Settings") }
@@ -3898,10 +3918,17 @@ struct MapTabView: View {
                     .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
                     .multilineTextAlignment(.center).frame(maxWidth: 250)
                     .fixedSize(horizontal: false, vertical: true)
+                #if targetEnvironment(macCatalyst)
+                Text("ALPR, body cam, glasses, network camera and tracker hits use this Mac's position; drones report their own.")
+                    .font(ACABTheme.font(.caption)).foregroundStyle(ACABTheme.dim)
+                    .multilineTextAlignment(.center).frame(maxWidth: 250)
+                    .fixedSize(horizontal: false, vertical: true)
+                #else
                 Text("ALPR, body cam, glasses, network camera and tracker hits use your phone's position; drones report their own.")
                     .font(ACABTheme.font(.caption)).foregroundStyle(ACABTheme.dim)
                     .multilineTextAlignment(.center).frame(maxWidth: 250)
                     .fixedSize(horizontal: false, vertical: true)
+                #endif
             }
         }
         .padding(20)

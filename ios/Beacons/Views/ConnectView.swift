@@ -37,13 +37,25 @@ enum ConnectCopy {
     /// (q-setup) each carry it at the moment it applies. TWIN: Android CONNECT_SETUP_TEMPLATE.
     static let setupSentence = "power on your {noun} and keep it nearby."
     /// The Bluetooth rationale after its bold "Bluetooth" lead.
+    #if targetEnvironment(macCatalyst)
+    static let bluetoothRationale = "connects this Mac to your {noun}. the {noun} does the listening, not this Mac."
+    #else
     static let bluetoothRationale = "connects your phone to your {noun}. the {noun} does the listening, not your phone."
+    #endif
     static let bluetoothOff = "turn on Bluetooth to find your {noun}."
     static let bluetoothRestricted = "Bluetooth is restricted by device policy, so the app cannot scan for {a_noun}."
+    #if targetEnvironment(macCatalyst)
+    static let bluetoothDenied = "Bluetooth access is off for beacons. turn it on in System Settings to scan for your {noun}."
+    #else
     static let bluetoothDenied = "Bluetooth access is off for beacons. turn it on in Settings to scan for your {noun}."
+    #endif
     static let looking = "looking for your {noun}\u{2026}"
     static let noneFound = "no {plural} found. make sure your {noun} is powered on and nearby, then scan again."
+    #if targetEnvironment(macCatalyst)
+    static let securePairingNote = "tap your {noun}, then accept {os_pairing_request} if it appears. pairing encrypts the detection link to this Mac."
+    #else
     static let securePairingNote = "tap your {noun}, then accept {os_pairing_request} if it appears. pairing encrypts the detection link to this phone."
+    #endif
     /// The connecting panel's body under the "securing connection..." status line.
     static let connectingBody = "keep your {noun} powered on and nearby. approve {os_pairing_request} if it appears."
     static let reconnectingTitle = "reconnecting to your {noun}\u{2026}"
@@ -56,12 +68,24 @@ enum ConnectCopy {
     static let hearsRow = "What your {noun} can hear"
     static let hearsShow = "show what your {noun} can hear"
     static let hearsHide = "hide what your {noun} can hear"
+    #if targetEnvironment(macCatalyst)
+    static let savedLogKicker = "history on this Mac \u{00B7} browse and export, no {noun} needed"
+    #else
     static let savedLogKicker = "history on this phone \u{00B7} browse and export, no {noun} needed"
+    #endif
     /// Lowercase-first like every other sentence on this screen (it used to open "Passive ...
     /// The"). TWIN: Android CONNECT_SCOPE_FOOTNOTE_TEMPLATE.
     static let scopeFootnote = "passive detection only. the {noun} never jams, spoofs, or interferes."
+    #if targetEnvironment(macCatalyst)
+    static let locationOff = "{noun} scanning still works. most pins showing where this Mac heard a detection will be absent, while drones with Remote ID coordinates can still appear."
+    #else
     static let locationOff = "{noun} scanning still works. most pins showing where your phone heard a detection will be absent, while drones with Remote ID coordinates can still appear."
+    #endif
+    #if targetEnvironment(macCatalyst)
+    static let locationRestricted = "a device policy prevents the app from recording where this Mac heard detections. {noun} scanning still works, and drones with Remote ID coordinates can still appear on the map."
+    #else
     static let locationRestricted = "a device policy prevents the app from recording where your phone heard detections. {noun} scanning still works, and drones with Remote ID coordinates can still appear on the map."
+    #endif
     /// The "Setup + pairing help" row's subtitle. It names no board, so it is one literal, not a
     /// template. TWIN: Android AcabApp.kt CONNECT_SETUP_HELP_SUBTITLE, byte-identical (settled
     /// 2026-09-25 to the clearer of the two old lines; iOS read "power, secure pairing, and
@@ -478,7 +502,11 @@ struct ConnectView: View {
                         } label: { boardRow(entry) }
                             .buttonStyle(.plain)
                             .accessibilityLabel(boardPickerRowAccessibilityLabel(entry))
+                            #if targetEnvironment(macCatalyst)
+                            .accessibilityHint("activate to connect. macOS may show a pairing request")
+                            #else
                             .accessibilityHint("activate to connect. iOS may show a pairing request")
+                            #endif
                     }
                 }
                 .groupedCell(padding: 0)
@@ -655,13 +683,22 @@ struct ConnectView: View {
     /// the board refuses that phone's repeat pairing outside the window too (acabRepeatPairingAllowed
     /// in acab_ble_service.cpp), so it is the same recovery. Android twin: PairWindowNote in
     /// AcabApp.kt; check-signature-drift.py pins both prefixes.
-    private func pairWindowNote(_ kind: BoardKind?) -> some View {
+    @ViewBuilder private func pairWindowNote(_ kind: BoardKind?) -> some View {
+        #if targetEnvironment(macCatalyst)
+        Text("already paired to another device, or forgotten in this Mac's Bluetooth settings? "
+             + renderBoardCopy(BLEManager.pairWindowHint, kind))
+            .font(ACABTheme.font(.footnote))
+            .foregroundStyle(ACABTheme.dim)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+        #else
         Text("already paired to another phone, or forgotten in this phone's Bluetooth settings? "
              + renderBoardCopy(BLEManager.pairWindowHint, kind))
             .font(ACABTheme.font(.footnote))
             .foregroundStyle(ACABTheme.dim)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+        #endif
     }
 
     /// One board in the picker cell. At accessibility text sizes the signal block goes under the
