@@ -175,6 +175,9 @@ targets:
           # their own container, so the Dev widget shows its empty face. Dev still has its own
           # offline-log key, so keep it off the store app's board (README, "On the Mac").
           "CODE_SIGN_ENTITLEMENTS[sdk=iphone*]": ""
+          # The Mac entitlements plus serial-port access for the Dev-only USB Console
+          # (USBConsoleView.swift), so the store build never carries it.
+          "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Beacons/Beacons-Mac-Dev.entitlements
 
   # Logic tests for the app's pure rules and the manager seams that expose them, including the
   # parity fixtures that hold this app and the Android app to ONE set of thresholds (a band
