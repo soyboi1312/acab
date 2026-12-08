@@ -4,18 +4,6 @@ import MapKit
 import UIKit
 import UniformTypeIdentifiers   // UTType for the localOnly/expiring pasteboard item
 
-/// Whether a full Map tab exists to receive the dossier's Open in Map handoff. ConnectView's
-/// board-less saved-log sheet sets this false: MainTabView isn't mounted while disconnected,
-/// so the tap would dead-end (nobody receives MapFocus.notification) and park a stale
-/// coordinate in MapFocus.pending that hijacks a later connect's first map open.
-private struct MapHandoffAvailableKey: EnvironmentKey { static let defaultValue = true }
-extension EnvironmentValues {
-    var mapHandoffAvailable: Bool {
-        get { self[MapHandoffAvailableKey.self] }
-        set { self[MapHandoffAvailableKey.self] = newValue }
-    }
-}
-
 /// What the SEEN WITH YOU panel is currently saying, cached between evaluations.
 ///
 /// Four states, not two, because "we have no opinion" has several different honest explanations and
@@ -286,7 +274,6 @@ struct DetectionDetailView: View {
     @EnvironmentObject var ble: BLEManager
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
-    @Environment(\.mapHandoffAvailable) private var mapHandoffAvailable
     @ScaledMetric(relativeTo: .caption) private var signalGraphHeight: CGFloat = 80
     /// One column for the MATCH QUALITY cue glyphs, so the two row titles align whichever
     /// symbol each row shows.
@@ -1245,31 +1232,26 @@ struct DetectionDetailView: View {
                         : "near a mapped \(hit.maker) camera, about \(Int(hit.meters.rounded())) meters away"))
             }
             VStack(alignment: .leading, spacing: 8) {
-                // The whole thumbnail is one tap target: close the dossier and hand the full
-                // Map tab a one-shot close-in focus on this coordinate (see MapFocus). The
-                // pill is just discoverability; the thumbnail itself stays static. In the
-                // board-less saved-log sheet no Map tab is mounted to receive the handoff, so
-                // the affordance is suppressed there: a plain thumbnail, no button, no pill.
-                if mapHandoffAvailable {
-                    Button { openInMap(coord) } label: {
-                        mapThumbnail(coord)
-                            .overlay(alignment: .topTrailing) { openInMapPill }
-                            .clipShape(RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    #if targetEnvironment(macCatalyst)
-                    .accessibilityLabel(hasTrackerTrail
-                                        ? "Open in Map. Mac breadcrumb trail, this session."
-                                        : "Open in Map")
-                    #else
-                    .accessibilityLabel(hasTrackerTrail
-                                        ? "Open in Map. Phone breadcrumb trail, this session."
-                                        : "Open in Map")
-                    #endif
-                } else {
+                // The whole thumbnail is one tap target: close the dossier and hand beacons' own
+                // Map a one-shot close-in focus on this coordinate (see MapFocus). The pill is
+                // just discoverability; the thumbnail itself stays static. Every host of this
+                // dossier in a shipping build has a Map to receive it, the board-less saved log
+                // included (SavedLogTabs in ConnectView.swift), so a location never leaves the app.
+                Button { openInMap(coord) } label: {
                     mapThumbnail(coord)
+                        .overlay(alignment: .topTrailing) { openInMapPill }
                         .clipShape(RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
                 }
+                .buttonStyle(.plain)
+                #if targetEnvironment(macCatalyst)
+                .accessibilityLabel(hasTrackerTrail
+                                    ? "Open in Map. Mac breadcrumb trail, this session."
+                                    : "Open in Map")
+                #else
+                .accessibilityLabel(hasTrackerTrail
+                                    ? "Open in Map. Phone breadcrumb trail, this session."
+                                    : "Open in Map")
+                #endif
                 if hasTrackerTrail {
                     #if targetEnvironment(macCatalyst)
                     Label("Mac breadcrumb trail · this session",
@@ -1403,8 +1385,8 @@ struct DetectionDetailView: View {
             .padding(8)
     }
 
-    /// Close this dossier and hand the full Map tab a one-shot focus on the captured
-    /// coordinate. Same notification channel the Live Activity deep link rides for tab
+    /// Close this dossier and hand the Map (MainTabView's, or the board-less saved log's) a
+    /// one-shot focus on the captured coordinate. Same notification channel the Live Activity deep link rides for tab
     /// switching; the coordinate sits in a static slot so a cold Map tab picks it up on
     /// first appear and a warm one flies immediately.
     private func openInMap(_ coord: CLLocationCoordinate2D) {

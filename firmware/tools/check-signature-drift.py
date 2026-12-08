@@ -3609,16 +3609,15 @@ SHARED_SHAPES = (
             # panel, so the two spans below are the only pin on where it sits.
             ("iOS breadcrumb caption", IOS_DETECTION_DETAIL,
              r"private func locationPanel\(_ coord: CLLocationCoordinate2D\) -> some View \{(.*?)\n    \}",
-             # Anchored on the else branch, which is the LAST of the panel's two thumbnail renders
-             # (tappable when a Map tab is mounted to receive the handoff, plain when none is), so
-             # the caption is pinned after both rather than after whichever comes first. The span
-             # ends at that branch's own closing brace, so the caption has to be a SIBLING of the
-             # whole if/else and not a child of either arm. Inside the else it would render only
-             # on the board-less saved-log sheet, and the ordinary dossier, where a Map tab is
-             # mounted to take the handoff, would keep drawing the dashed trail over the thumbnail
-             # with nothing saying it is the phone's own path.
+             # Anchored on the panel's one thumbnail render, the Open in Map button (every dossier
+             # host has a Map to take the handoff since the saved log got its own, ConnectView's
+             # SavedLogTabs), and on the END of that button's modifier chain, its spoken label. So
+             # the caption has to be the button's next SIBLING: inside the label closure it would
+             # become part of the tap target and of the button's spoken name, and anywhere else
+             # it would no longer sit under the thumbnail whose dashed trail it explains.
              (("the caption sits under the thumbnail",
-               r"\} else \{\s*\n\s*mapThumbnail\(coord\)[\s\S]*?\n\s*\}\s*\n\s*"
+               r"Button \{ openInMap\(coord\) \} label: \{\s*\n\s*mapThumbnail\(coord\)[\s\S]*?"
+               r'\.accessibilityLabel\(hasTrackerTrail[^)]*?: "Open in Map"\)\s*\n\s*'
                r'if hasTrackerTrail \{\s*\n\s*Label\("Phone breadcrumb trail'),
               ("and it renders once", r'"Phone breadcrumb trail · this session"'))),
             ("Android breadcrumb caption", AND_DETAIL_SCREEN,

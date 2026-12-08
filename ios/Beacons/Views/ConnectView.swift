@@ -246,12 +246,8 @@ struct ConnectView: View {
                                           priority: .assertive)
         }
         .sheet(isPresented: $showSavedLog) {
-            DetectionsView()
+            SavedLogTabs()
                 .environmentObject(ble)
-                // No MainTabView while disconnected, so a dossier's Open in Map handoff has no
-                // receiver here: it would dead-end and park a stale MapFocus coordinate that
-                // hijacks a later connect's first map open. The flag hides the affordance.
-                .environment(\.mapHandoffAvailable, false)
                 .preferredColorScheme(.dark)
         }
     }
@@ -956,5 +952,27 @@ struct ConnectView: View {
                 .accessibilitySpeechAnnouncementPriority: spokenPriority,
             ])
         AccessibilityNotification.Announcement(spoken).post()
+    }
+}
+
+/// The board-less saved log: the Log and a Map of the same store, in MainTabView's order and with
+/// its labels. MainTabView isn't mounted while disconnected, so without this Map a dossier's Open
+/// in Map would have nowhere in the app to land and would park a stale MapFocus coordinate that
+/// hijacks a later connect's first map open. TWIN: android AcabApp.kt SavedLogScreen.
+private struct SavedLogTabs: View {
+    @State private var tab = 2
+
+    var body: some View {
+        TabView(selection: $tab) {
+            MapTabView()
+                .tabItem { Label("Map", systemImage: "map.fill") }.tag(1)
+            DetectionsView()
+                .tabItem { Label("Log", systemImage: "list.bullet.rectangle.fill") }.tag(2)
+        }
+        .tint(ACABTheme.tint)
+        // A dossier's Open in Map: MapTabView consumes the stashed coordinate itself (MapFocus).
+        .onReceive(NotificationCenter.default.publisher(for: MapFocus.notification)) { _ in
+            tab = 1
+        }
     }
 }

@@ -4,9 +4,9 @@ import MapKit
 import os
 
 /// One-shot handoff from a detection dossier's location thumbnail to the full map tab.
-/// The tap stashes the coordinate here and posts the notification; MainTabView switches
-/// tabs on it and MapTabView consumes the slot exactly once (onAppear when the tab was
-/// cold, the notification when it is already alive). A static slot rather than the
+/// The tap stashes the coordinate here and posts the notification; MainTabView (or, with no
+/// board, ConnectView's SavedLogTabs) switches tabs on it and MapTabView consumes the slot
+/// exactly once (onAppear when the tab was cold, the notification when it is already alive). A static slot rather than the
 /// UserDefaults channel the Live Activity deep link uses: this handoff never outlives
 /// the session, and a stale persisted coordinate must not hijack a later launch's
 /// first map open.
@@ -2073,7 +2073,8 @@ struct MapTabView: View {
     private var mapPresented: some View {
         mapLayout
             // T5: regular width shows the tapped dossier in a trailing inspector (pin stays
-            // visible); compact keeps today's full sheet. Exactly one is active per size class.
+            // visible); compact, and the Mac (DossierPresentation.usesInspector), keep the sheet.
+            // Exactly one is active per size class.
             // iPhone Duo's located pane shows the dossier itself, so neither opens there.
             .modifier(DossierPresentation(selected: $selected, regular: hSize == .regular,
                                           inPane: fold.x != nil))
@@ -2082,7 +2083,8 @@ struct MapTabView: View {
             .onHingeMove(takeBackCamera)
             // P2-4: the compact sheet opens at the medium detent; pan the tapped pin into the
             // strip it leaves uncovered (a pin near the map's bottom edge would otherwise sit
-            // under the sheet). The inspector on regular width never covers the map.
+            // under the sheet). The inspector on regular width never covers the map, and the
+            // Mac's sheet is a centred modal with no uncovered strip to pan into.
             .onChange(of: selected?.id) { (old: String?, _: String?) in
                 // The located pane's ring follows the selection (map(_:) reads it); the render
                 // gate redraws the pins on a revision bump only.
@@ -3983,7 +3985,8 @@ struct MapTabView: View {
 
 /// T5: on regular width the tapped dossier rides in a trailing `.inspector` (the map + pin
 /// stay on screen); on compact it is a `.sheet` that opens at the medium detent, so the pin
-/// stays on screen there too. Only one is ever active.
+/// stays on screen there too. The Mac always takes the sheet (`usesInspector`). Only one is
+/// ever active.
 /// SwiftUI ships only `inspector(isPresented:)`, so presentation is derived from the item.
 /// Both arms carry a NavigationStack and a Done item (C12); the dossier supplies its own inline
 /// title. The sheet pins its background to bg (a sheet runs at the elevated interface level).
@@ -4035,6 +4038,20 @@ private struct DossierPresentation: ViewModifier {
     var inPane = false
     @EnvironmentObject private var ble: BLEManager
 
+    /// The inspector arm, never on the Mac: there `.inspector`'s split-view container moved the
+    /// window's tab bar about 150pt right of centre every time the Map was entered from another
+    /// tab, as if the bar were centred over the space right of a hidden ~300pt leading column
+    /// (Mac Catalyst Dev build, macOS 27.2.1, 2026-12-07; the Map opened at launch stayed centred,
+    /// and with this arm off the bar stayed centred on every switch). The Mac takes the sheet
+    /// arm, a centred panel with Done.
+    private var usesInspector: Bool {
+        #if targetEnvironment(macCatalyst)
+        false
+        #else
+        regular
+        #endif
+    }
+
     private func dossier(_ d: Detection) -> some View {
         NavigationStack {
             DetectionDetailView(detection: d)
@@ -4049,7 +4066,7 @@ private struct DossierPresentation: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        if regular {
+        if usesInspector {
             content.inspector(isPresented: Binding(
                 get: { selected != nil && !inPane },
                 set: { if !$0 && !inPane { selected = nil } }

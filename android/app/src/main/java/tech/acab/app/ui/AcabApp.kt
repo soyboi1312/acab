@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
@@ -45,9 +46,11 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Hearing
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +60,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,6 +77,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1503,10 +1509,12 @@ private fun LiveNotificationBlockedBanner(onDismiss: () -> Unit, modifier: Modif
 }
 
 /** Full-screen, board-less view of the persisted log (the Log tab is normally gated behind a
- *  READY link). Everything inside is phone-local: view, mark seen, export CSV, clear; the
- *  board-config writes no-op while disconnected. Mirrors the iOS savedLogCard sheet. LogScreen
+ *  READY link). Everything inside is phone-local: view, mark seen, export CSV, clear, and a Map of
+ *  the same store; the board-config writes no-op while disconnected. Map and Log sit in
+ *  MainScreen's order with its labels, so a dossier's Open in Map lands in beacons' own Map and a
+ *  coordinate never goes to another app. TWIN: iOS ConnectView.swift SavedLogTabs. LogScreen
  *  finds no top-bar slot here, so it draws its own search bar and Log tools inline, under this
- *  screen's title bar. */
+ *  screen's title bar; MapScreen draws its own floating bar, as it does in MainScreen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SavedLogScreen(
@@ -1516,9 +1524,20 @@ private fun SavedLogScreen(
     onClose: () -> Unit,
 ) {
     var selected by remember { mutableStateOf<Detection?>(null) }
-    val uriHandler = LocalUriHandler.current
-    // System back peels the dossier first, then closes the saved log (not the app).
-    BackHandler { if (selected != null) selected = null else onClose() }
+    var showMap by rememberSaveable { mutableStateOf(false) }
+    // Open in Map's coordinate until MapScreen consumes it (MainScreen's mapFocus, one screen down).
+    var mapFocus by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    // Each view's rememberSaveable state (Log lens, Map camera) parks while the other shows.
+    val viewState = rememberSaveableStateHolder()
+    // System back peels the dossier first, then the Map back to the Log, then closes the saved log
+    // (not the app).
+    BackHandler {
+        when {
+            selected != null -> selected = null
+            showMap -> showMap = false
+            else -> onClose()
+        }
+    }
     // The bar title is also the pane title TalkBack announces (SubScreen's pattern). While the
     // dossier covers this screen, the whole log leaves the tree, the pane title with it.
     Surface(
@@ -1541,20 +1560,47 @@ private fun SavedLogScreen(
             )
             // The title bar above already took the status-bar inset, and a sibling's inset use
             // does not reach this subtree, so the inline search bar would pad for it again.
-            Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.statusBars)) {
-                LogScreen(ble, onSelect = { selected = it }, pauseStateKey = "saved")
+            Box(Modifier.weight(1f).fillMaxSize().consumeWindowInsets(WindowInsets.statusBars)) {
+                viewState.SaveableStateProvider(showMap) {
+                    if (showMap) {
+                        MapScreen(ble, onSelect = { selected = it },
+                            focus = mapFocus, onFocusConsumed = { mapFocus = null },
+                            locationGranted = locationGranted, onRequestLocation = onRequestLocation)
+                    } else {
+                        LogScreen(ble, onSelect = { selected = it }, pauseStateKey = "saved")
+                    }
+                }
+            }
+            // M3 defaults from the scheme, as MainScreen's bar.
+            NavigationBar {
+                NavigationBarItem(
+                    selected = showMap,
+                    onClick = { showMap = true },
+                    icon = { Icon(if (showMap) Icons.Filled.Map else Icons.Outlined.Map, contentDescription = null) },
+                    label = { Text("Map") },
+                )
+                NavigationBarItem(
+                    selected = !showMap,
+                    onClick = { showMap = false },
+                    icon = {
+                        Icon(if (showMap) Icons.AutoMirrored.Outlined.ListAlt else Icons.AutoMirrored.Filled.ListAlt,
+                            contentDescription = null)
+                    },
+                    label = { Text("Log") },
+                )
             }
         }
     }
-    // Dossier over the log, like MainScreen's compact overlay. "Open in Map" has no Map tab to
-    // land on with no board linked, so hand the coordinate to the system maps app instead.
+    // Dossier over the log or map, like MainScreen's compact overlay.
     selected?.let { d ->
         DetailScreen(
             detection = d,
             ble = ble,
             onBack = { selected = null },
             onOpenInMap = { lat, lon ->
-                runCatching { uriHandler.openUri("geo:$lat,$lon?q=$lat,$lon") }
+                mapFocus = lat to lon
+                selected = null
+                showMap = true
             },
             locationGranted = locationGranted,
             onRequestLocation = onRequestLocation,
