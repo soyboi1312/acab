@@ -111,7 +111,7 @@ jobs:
       # Gradle daemon for. With Temurin here, Gradle fetched a JBR 21 through api.foojay.io on
       # every run, unpinned, and that JVM ran the whole build (and, for releases, the signing).
       - name: Set up JDK 21 (JetBrains Runtime)
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: jetbrains
           java-version: '21'
