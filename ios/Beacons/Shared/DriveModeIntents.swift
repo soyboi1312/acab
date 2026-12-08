@@ -1,5 +1,7 @@
 import AppIntents
+#if !targetEnvironment(macCatalyst)
 import ActivityKit
+#endif
 import Foundation
 
 /// The user's Drive-mode INTENT, persisted. This is NOT the same fact as "a Live Activity is
@@ -68,6 +70,7 @@ func postDriveModeIntentChanged() {
 // the app and the widget extension. The app re-syncs its own `driveModeOn` flag from
 // ActivityKit when it next comes to the foreground (BLEManager.reconcileDriveMode()).
 
+#if !targetEnvironment(macCatalyst)   // no Live Activities or Control Center on the Mac
 /// Ends the Drive-mode Live Activity. Backs the "End" button shown inside the activity.
 struct EndDriveModeIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "End Live Mode"
@@ -108,3 +111,4 @@ struct ToggleDriveModeIntent: SetValueIntent {
         return .result()
     }
 }
+#endif

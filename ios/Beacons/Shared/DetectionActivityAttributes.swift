@@ -1,4 +1,6 @@
+#if !targetEnvironment(macCatalyst)
 import ActivityKit
+#endif
 import Foundation
 
 /// Live Activity model for a "Drive mode" detection session, shown in the Dynamic
@@ -15,7 +17,7 @@ import Foundation
 /// row Android shows; `.unknown` stays off these surfaces because it has no
 /// `DeviceType.widgetCategoryKey`, the gate `recomputeLiveCounts` filters on
 /// (`onDriveSurface` only gates the escalated first-sighting push).
-struct DetectionActivityAttributes: ActivityAttributes {
+struct DetectionActivityAttributes {
     typealias ContentState = DetectionState
 
     /// Static for the whole session. The board's kind noun ("beacon", "OUI-Spy", "Mesh-Detect";
@@ -158,3 +160,7 @@ public enum WidgetCategory: String, CaseIterable {
         }
     }
 }
+
+#if !targetEnvironment(macCatalyst)   // ActivityKit is unavailable on the Mac
+extension DetectionActivityAttributes: ActivityAttributes {}
+#endif

@@ -39,6 +39,35 @@ NordicDFU Swift package (pinned in `project.yml`), a widget extension built from
 `BeaconsWidget/` plus the files in `Beacons/Shared/`, the App Group on both targets, and
 the Info.plist keys `project.yml` sets. XcodeGen is the supported path.
 
+## On the Mac
+
+The same target builds for Mac Catalyst: pick **My Mac (Mac Catalyst)** as the run
+destination. It scans, pairs and connects like the phone app. The widget, Live Activities and
+Live Mode stay iPhone-only (the Mac keeps Live Mode's "hide details" switch, on its
+Notifications screen), and the Mac build signs with `Beacons/Beacons-Mac.entitlements`
+(sandbox, Bluetooth, network, location, user-picked files, and a keychain access group, which
+makes Xcode sign it with a provisioning profile).
+
+For bench work, run the **Beacons Dev** scheme. It is a Debug build with bundle ID
+`tech.beacons.app.dev` and no App Group, so it installs beside the store app without touching
+the store app's widget or Live Mode setting. It does have its own offline-log key, though, so
+give it a bench board: an iPhone shares one link per board between apps, and when both apps are
+paired to the same board each pushes its own key, the board reports a key mismatch, and the store
+app offers to erase the board's retained history. It logs every CoreBluetooth callback and every
+call the app makes on the board link: discovery, connect and disconnect with error codes and
+the app's reason for dropping a link, pairing, MTU, each read, write and notify with its size,
+every parsed Status frame, and the co-processor updater's steps.
+`Beacons/BLE/BLETrace.swift` describes the format and what is kept out of the log. Follow it
+live with:
+
+```bash
+/usr/bin/log stream --predicate 'subsystem == "tech.beacons.app.dev"'
+```
+
+Each launch also writes a file named after the launch time. On the Mac it goes to
+`~/Library/Containers/tech.beacons.app.dev/Data/Documents/ble-trace/`, and on a phone to the
+app's Documents folder.
+
 ## What's inside
 
 ```

@@ -7,6 +7,14 @@ options:
     iOS: "18.0"   # bumped from 17.0 for supplementalActivityFamilies (CarPlay Dashboard) + ControlWidget
   createIntermediateGroups: true
 
+# Debug and Release as always, plus Dev: a Debug build that adds the CoreBluetooth bench trace
+# (BLETrace.swift) under its own bundle ID, so it installs beside the store app. Run it from the
+# "Beacons Dev" scheme below.
+configs:
+  Debug: debug
+  Release: release
+  Dev: debug
+
 # Mark the project as reviewed for the current Xcode so it stops nagging
 # "Update to recommended settings" (XcodeGen otherwise defaults this to 1430).
 attributes:
@@ -62,6 +70,8 @@ targets:
     dependencies:
       - target: BeaconsWidget
         embed: true
+        # The widget and Live Activity are iPhone-only; the Mac Catalyst build ships without it.
+        platformFilter: iOS
       - package: NordicDFU
         product: NordicDFU
     # App Group shared with the widget extension. The home-screen widget runs in its own
@@ -94,7 +104,10 @@ targets:
         # TestFlight/App Store Connect stops asking for export compliance each build.
         ITSAppUsesNonExemptEncryption: false
         NSBluetoothAlwaysUsageDescription: "This app connects to your beacon over Bluetooth to receive detections."
-        NSLocationWhenInUseUsageDescription: "Used to map and geotag detections, share your current location with your own beacon over encrypted Bluetooth, and keep Live Mode active in the background. Coordinates are not automatically uploaded; you choose whether to include them in an export or contribution."
+        # Filled from the LOCATION_USAGE_DESCRIPTION build setting below, so the Mac build, which
+        # has no Live Mode, can leave that clause out. Both must agree with web/privacy.html
+        # (docs/signatures.md).
+        NSLocationWhenInUseUsageDescription: "$(LOCATION_USAGE_DESCRIPTION)"
         UIBackgroundModes:
           - bluetooth-central
           - location
@@ -138,6 +151,30 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tech.beacons.app
         GENERATE_INFOPLIST_FILE: NO
+        LOCATION_USAGE_DESCRIPTION: "Used to map and geotag detections, share your current location with your own beacon over encrypted Bluetooth, and keep Live Mode active in the background. Coordinates are not automatically uploaded; you choose whether to include them in an export or contribution."
+        "LOCATION_USAGE_DESCRIPTION[sdk=macosx*]": "Used to map and geotag detections and share your current location with your own beacon over encrypted Bluetooth. Coordinates are not automatically uploaded; you choose whether to include them in an export or contribution."
+        # Mac Catalyst: the same target and sources run as a Mac app (Product > Destination >
+        # My Mac (Mac Catalyst)), under the same bundle ID as the iPhone app rather than Xcode's
+        # derived maccatalyst.* one. The widget stays off the Mac through platformFilter above;
+        # ActivityKit (Live Activities) and Live Mode's intents and rows are fenced in code with
+        # #if targetEnvironment(macCatalyst).
+        SUPPORTS_MACCATALYST: YES
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        # The Mac build signs with its own, hand-written entitlements (committed, not generated):
+        # sandbox, Bluetooth, network, location, user-picked files and a keychain access group
+        # (the file says why), and no App Group, because the widget that reads the group does
+        # not ship on the Mac.
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Beacons/Beacons-Mac.entitlements
+      configs:
+        Dev:
+          PRODUCT_BUNDLE_IDENTIFIER: tech.beacons.app.dev
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG BLE_TRACE
+          # No App Group on the phone either: Dev installs beside the store app, and sharing
+          # group.tech.beacons.app would let it overwrite the store widget's summary (w_redact
+          # included) and the Live Mode intent. Its UserDefaults(suiteName:) calls then keep to
+          # their own container, so the Dev widget shows its empty face. Dev still has its own
+          # offline-log key, so keep it off the store app's board (README, "On the Mac").
+          "CODE_SIGN_ENTITLEMENTS[sdk=iphone*]": ""
 
   # Logic tests for the app's pure rules and the manager seams that expose them, including the
   # parity fixtures that hold this app and the Android app to ONE set of thresholds (a band
@@ -203,6 +240,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: tech.beacons.app.widget
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
+      configs:
+        Dev:
+          PRODUCT_BUNDLE_IDENTIFIER: tech.beacons.app.dev.widget   # must extend the app's ID
+          "CODE_SIGN_ENTITLEMENTS[sdk=iphone*]": ""   # no App Group, as the app's Dev config says
 
 # Explicit SHARED scheme so archiving is reliable and survives `xcodegen generate`.
 # Without this, Xcode auto-generates the scheme on open, and a regen (e.g. on a version
@@ -212,7 +253,32 @@ schemes:
     build:
       targets:
         Beacons: all
+    # Named so the Dev configuration (also a debug type) can never become this scheme's default.
+    run:
+      config: Debug
     test:
+      config: Debug
       targets:
         - BeaconsTests
         - BeaconsUITests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+
+  # Bench build: Debug plus a line for every CoreBluetooth event, to a file and to the unified
+  # log (BLETrace.swift says where). Bundle tech.beacons.app.dev. Never archive it for the store.
+  Beacons Dev:
+    build:
+      targets:
+        Beacons: all
+    run:
+      config: Dev
+    profile:
+      config: Dev
+    analyze:
+      config: Dev
+    archive:
+      config: Dev

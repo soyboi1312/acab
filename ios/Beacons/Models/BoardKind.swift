@@ -150,8 +150,12 @@ func resolveScreenKind(targetActive: Bool, targetKind: BoardKind?, rememberedKin
 }
 
 /// This platform's words for the OS pairing prompt, the one hole a shared template carries that
-/// differs per app. TWIN: Android OS_PAIRING_REQUEST ("Android's pairing request").
+/// differs per app (and on the Mac). TWIN: Android OS_PAIRING_REQUEST ("Android's pairing request").
+#if targetEnvironment(macCatalyst)
+let osPairingRequest = "the Mac's pairing request"
+#else
 let osPairingRequest = "the iOS pairing request"
+#endif
 
 /// Fill a shared copy template's holes for `kind` (nil reads as beacon): {noun}, {a_noun},
 /// {plural}, {NOUN} and {os_pairing_request}. The templates stay whole string literals at their

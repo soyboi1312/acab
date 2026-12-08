@@ -1,5 +1,7 @@
 import Foundation
+#if !targetEnvironment(macCatalyst)
 import ActivityKit
+#endif
 
 enum LiveActivityInactiveReason: Equatable { case ended, dismissed }
 enum LiveActivityAdoptionResult: Equatable { case none, adopted, dismissed }
@@ -11,6 +13,7 @@ func shouldPreserveLiveModeIntent(after reason: LiveActivityInactiveReason) -> B
     reason == .ended
 }
 
+#if !targetEnvironment(macCatalyst)
 /// Owns the Drive-mode Live Activity: started in the foreground, fed throttled count
 /// updates as detections arrive over BLE, and ended on demand. Kept off BLEManager so
 /// the manager stays focused on the link. Call on the main thread (BLEManager's
@@ -211,3 +214,21 @@ final class LiveActivityController {
         Task { await activity.update(content) }
     }
 }
+#else
+/// Mac Catalyst has no Live Activities (ActivityKit is unavailable there), so Drive mode has no
+/// surface on the Mac. Same API as the iOS controller, doing nothing, so BLEManager needs no fences.
+final class LiveActivityController {
+    var onInactive: ((LiveActivityInactiveReason) -> Void)?
+    var isAvailable: Bool { false }
+    var isRunning: Bool { false }
+    var isActive: Bool { false }
+    func dropIfInactive() {}
+    @discardableResult
+    func start(deviceName: String, state: DetectionActivityAttributes.DetectionState) -> Bool { false }
+    func adoptExisting() -> LiveActivityAdoptionResult { .none }
+    func update(_ state: DetectionActivityAttributes.DetectionState, escalate: Bool = false) {}
+    func setConnected(_ connected: Bool) {}
+    func end() {}
+    func endBlocking(timeout: TimeInterval = 2) {}
+}
+#endif

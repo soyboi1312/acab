@@ -462,6 +462,7 @@ extension BLEManager {
             if s.offset > 0 && !link.peripheral.canSendWriteWithoutResponse { break }
             let end = min(s.offset + s.chunkSize, s.image.count)
             let chunk = s.image.subdata(in: s.offset..<end)
+            BLETrace.write(link.char, chunk, .withoutResponse)
             link.peripheral.writeValue(chunk, for: link.char, type: .withoutResponse)
             s.offset = end
             s.lastProgressAt = Date()

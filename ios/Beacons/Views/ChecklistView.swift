@@ -58,7 +58,11 @@ struct ChecklistRows {
     }
 
     var locationDetail: String {
+        #if targetEnvironment(macCatalyst)
+        if ble.locationAuthorized { return "allowed; Map is ready" }   // no Live Mode on the Mac
+        #else
         if ble.locationAuthorized { return "allowed; Map and background Live Mode are ready" }
+        #endif
         if ble.locationRestricted { return "restricted by device policy; detection still works" }
         if ble.locationDenied { return "off in iOS settings; detection still works" }
         return "optional; not decided yet"
@@ -287,10 +291,12 @@ struct ChecklistView: View {
                           focus: .notifications, hint: "opens Notifications under Beacon")
                 .listRowBackground(ACABTheme.bg2)
                 .listRowSeparatorTint(ACABTheme.line)
+            #if !targetEnvironment(macCatalyst)   // Live Mode is a Live Activity, and the Mac has none
             navigationRow("dot.radiowaves.left.and.right", FirstRunTour.checklistRowTitles[3],
                           rows.liveModeDetail, focus: .liveMode, hint: "opens Live Mode under Beacon")
                 .listRowBackground(ACABTheme.bg2)
                 .listRowSeparatorTint(ACABTheme.line)
+            #endif
             GroupedRow(title: FirstRunTour.checklistRowTitles[4], subtitle: rows.bufferDetail) {
                 rowGlyph("externaldrive.fill")
             }
@@ -336,7 +342,11 @@ struct ChecklistView: View {
         case .continueOrNotNow:
             return renderBoardCopy(FirstRunTour.locationRationale, kind)
         case .openSettingsOrDone:
+            #if targetEnvironment(macCatalyst)   // no Live Mode on the Mac
+            return "Location is off. detection still works, while most pins showing where this Mac heard a detection stay unavailable."
+            #else
             return "Location is off. detection still works, while background Live Mode and most pins showing where your phone heard a detection stay unavailable."
+            #endif
         case .done:
             return nil
         }
@@ -458,7 +468,9 @@ struct ReadinessView: View {
             Section {
                 row("location.fill", FirstRunTour.checklistRowTitles[1], rows.locationDetail)
                 row("app.badge", FirstRunTour.checklistRowTitles[2], rows.notificationDetail)
+                #if !targetEnvironment(macCatalyst)
                 row("dot.radiowaves.left.and.right", FirstRunTour.checklistRowTitles[3], rows.liveModeDetail)
+                #endif
                 row("externaldrive.fill", FirstRunTour.checklistRowTitles[4], rows.bufferDetail)
             }
             if needsSettings {

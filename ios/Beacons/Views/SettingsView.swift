@@ -369,6 +369,9 @@ func beaconRows(segment: BeaconSegment, meshBoard: Bool, firmwareVisible: Bool, 
         // BOARD head the board's, at both widths.
         var rows: [BeaconRowID] = [.preferencesHeader, .notifications, .liveMode, .display,
                                    .supportHeader]
+        #if targetEnvironment(macCatalyst)
+        rows.removeAll { $0 == .liveMode }   // Live Mode is a Live Activity, and the Mac has none
+        #endif
         if !demo { rows.append(.systemReadiness) }
         if improveAvailable { rows.append(.improveDetection) }
         rows += [.helpSupport, .about]
@@ -898,6 +901,9 @@ struct DeviceView: View {
     /// under it never disagree about the Alerts row.
     /// TWIN: android DeviceScreen.kt beaconGroupIntro (the same sentences, byte for byte).
     private func groupIntroText(_ key: Int) -> String? {
+        #if targetEnvironment(macCatalyst)   // the Mac has no Live Mode (no Live Activities)
+        if key == BeaconRowID.notifications.sectionKey { return "notifications and display for this Mac." }
+        #endif
         switch key {
         case BeaconRowID.scanRadios.sectionKey:
             return "radios, detectors, desert mode, and the offline buffer."
@@ -1080,7 +1086,13 @@ struct DeviceView: View {
         case .desert:
             return boardLink(id, "Desert mode + buffer", desertKicker, "mountain.2")
         case .alerts:
+            #if targetEnvironment(macCatalyst)
+            // A Mac can't vibrate (alertModeCaption says so). Swapped here, not in alertsKicker,
+            // whose arms check-signature-drift.py compares with Android's.
+            return boardLink(id, "Alerts", ble.alertMode == .vibrate ? "VIBRATE \u{00B7} BOARD MUTED" : alertsKicker, "bell")
+            #else
             return boardLink(id, "Alerts", alertsKicker, "bell")
+            #endif
         case .boardLED:
             return boardLink(id, "Board LED", ledKicker, "lightbulb")
         case .firmware:
@@ -1488,13 +1500,17 @@ struct DeviceView: View {
         }
     }
 
-    /// "iPhone" or "iPad", by idiom. This screen splits into the board's settings and the
+    /// "iPhone" or "iPad", by idiom, and "Mac" in the Mac Catalyst build. This screen splits into the board's settings and the
     /// settings of the device in your hand, so the segment and the column header name that
     /// device - and it said "THIS IPHONE" on an iPad, which shipped into the store screenshots.
-    /// The project targets device family "1,2", so there are only two answers. TWIN: android
+    /// The project targets device family "1,2", so iOS has only two answers. TWIN: android
     /// DeviceScreen.kt names THIS PHONE or THIS TABLET by smallestScreenWidthDp >= 600.
     private var thisDeviceName: String {
-        UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #if targetEnvironment(macCatalyst)
+        return "Mac"   // Mac Catalyst reports the iPad idiom
+        #else
+        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #endif
     }
 
     /// Drawn with the cross-cutting banners (above the segmented control in compact width, at full
@@ -2858,6 +2874,16 @@ struct DeviceView: View {
             Text("The same device won't notify again for ten minutes, so one camera can't keep buzzing you. Muted devices never notify at all.")
                 .font(ACABTheme.font(.caption2, tabular: true)).foregroundStyle(ACABTheme.faint)
                 .fixedSize(horizontal: false, vertical: true)
+            #if targetEnvironment(macCatalyst)
+            // On the phone this switch sits on the Live Mode card (driveModeCard), which the Mac
+            // does not have. Its alert half still applies here (DetectionNotifier.alertText), so
+            // the Mac keeps the switch, titled for the one surface it has.
+            Divider().overlay(ACABTheme.line)
+            radioToggle("Hide alert details",
+                        "alerts say only that something was detected nearby \u{00B7} details stay in the app",
+                        isOn: Binding(get: { ble.settingsRedactLockScreen },
+                                      set: { ble.setSettingsRedactLockScreen($0) }))
+            #endif
         }
         .groupedCell()
     }
@@ -2998,11 +3024,20 @@ struct DeviceView: View {
         let quiet = ble.status?.muteCoversPowerCues == true
         switch ble.alertMode {
         case .buzzer:  return "board beeps when it spots gear"
+        #if targetEnvironment(macCatalyst)
+        // A Mac has no haptics and no Live Mode, so there Vibrate only quiets the board.
+        case .vibrate: return separate
+            ? "detection beeps off. This Mac can't vibrate; notifications you turn on still announce new hits."
+            : quiet
+            ? "all board sounds off. This Mac can't vibrate; notifications you turn on still announce new hits."
+            : "detection beeps off, the shutdown cue still plays unless volume is 0. This Mac can't vibrate; notifications you turn on still announce new hits."
+        #else
         case .vibrate: return separate
             ? "detection beeps off. This phone buzzes on new hits while the app is open. Use Live Mode for locked-screen alerts."
             : quiet
             ? "all board sounds off. This phone buzzes on new hits while the app is open. Use Live Mode for locked-screen alerts."
             : "detection beeps off, the shutdown cue still plays unless volume is 0. This phone buzzes on new hits while the app is open. Use Live Mode for locked-screen alerts."
+        #endif
         case .silent:  return separate
             ? "detection beeps and phone feedback off"
             : quiet

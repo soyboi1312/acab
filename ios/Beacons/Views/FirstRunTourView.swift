@@ -183,7 +183,14 @@ enum FirstRunTour {
     /// canonical privacy sentence. A TEMPLATE: {noun} is the checklist's board (ChecklistRows.kind,
     /// rendered by ChecklistView.locationArmSentence), so an OUI-Spy owner reads "lets the OUI-Spy
     /// label buffered hits". TWIN: Android FirstRunTour.LOCATION_RATIONALE_TEMPLATE.
+    #if targetEnvironment(macCatalyst)
+    /// The Mac has no Live Mode, so it leads like the Android twin, without that clause, and says
+    /// "this Mac" for "your phone". Keep its tail in step with the iOS line below
+    /// (check-signature-drift.py compares only that one).
+    static let locationRationale = "Location is optional. it shows where this Mac heard detections on Map, and lets the {noun} label buffered hits with the last location this Mac shared over encrypted Bluetooth. choose Not Now and detection still works. nothing is uploaded automatically."
+    #else
     static let locationRationale = "Location is optional. it keeps Live Mode current in the background, shows where your phone heard detections on Map, and lets the {noun} label buffered hits with the last location your phone shared over encrypted Bluetooth. choose Not Now and detection still works. nothing is uploaded automatically."
+    #endif
     /// The checklist's fixed row titles, in row order (the detectors row is counted, so it is
     /// built at runtime and is not here). TWIN: Android FirstRunTour.CHECKLIST_ROW_TITLES.
     static let checklistRowTitles = ["Paired over encrypted Bluetooth", "Location", "Phone notifications", "Live Mode", "Offline buffer"]

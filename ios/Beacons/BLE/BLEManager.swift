@@ -1943,7 +1943,9 @@ final class BLEManager: NSObject, ObservableObject {
     /// Activity End button all drive ONE link. ACABApp injects this as the environment object.
     static let shared = BLEManager()
 
-    @Published private(set) var connectionState: BLEConnectionState = .unknown
+    @Published private(set) var connectionState: BLEConnectionState = .unknown {
+        didSet { if connectionState != oldValue { BLETrace.log("state \(oldValue) -> \(connectionState)") } }
+    }
     /// True only after the encrypted Detections subscription succeeds. `.connected` now moves at
     /// the same boundary, while this explicit publication lets onboarding and tests name the
     /// security/readiness fact instead of inferring it from transport state.
@@ -2306,6 +2308,7 @@ final class BLEManager: NSObject, ObservableObject {
             cancelSecureReadinessWatchdog()
         }
         sessionWasReady = ready
+        if sessionReady != ready { BLETrace.log("session ready \(ready)") }
         sessionReady = ready
     }
 
@@ -2879,7 +2882,10 @@ final class BLEManager: NSObject, ObservableObject {
             // work directly but LEAVE connectionState == .scanning as the resume flag; the
             // foreground observer below re-issues the scan. Auto-reconnect is unaffected: it
             // rides a parked central.connect, not a scan.
-            if self.connectionState == .scanning { self.central?.stopScan() }
+            if self.connectionState == .scanning {
+                BLETrace.log("scan parked (app in background)")
+                self.central?.stopScan()
+            }
         }
         // Resume the parked connect scan when the user comes back to it.
         observe(UIApplication.willEnterForegroundNotification) { [weak self] _ in
@@ -3112,6 +3118,7 @@ final class BLEManager: NSObject, ObservableObject {
         // AllowDuplicates is what keeps the RSSI live on the picker rows, and it is also why the
         // trace above has to be once-per-peripheral: this delivers every advertisement, not just
         // the first sighting of each device.
+        BLETrace.log("scan start, service filter \(ACABProfile.service), duplicates allowed")
         central.scanForPeripherals(withServices: [ACABProfile.service],
                                    options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
         // Self-stop after 45 s, like Android: without a bound this hot scan ran until the user
@@ -3137,6 +3144,7 @@ final class BLEManager: NSObject, ObservableObject {
         // saves it - but the invariant is what lets a future caller arrive the same way safely.
         // The reachable half of the never-expiring intent is retired in centralManagerDidUpdateState.
         scanWhenCentralIsReady = false
+        BLETrace.log("scan stop")
         central?.stopScan()
         if connectionState == .scanning { connectionState = .idle }
     }
@@ -3164,6 +3172,7 @@ final class BLEManager: NSObject, ObservableObject {
         connectionState = .connecting
         peripheral = target
         peripheral?.delegate = self
+        BLETrace.log("connect -> \(target.identifier) (user pick, 15 s timeout)")
         central.connect(target, options: nil)
         connectTimeoutTimer?.invalidate()
         connectTimeoutTimer = Timer.scheduledTimer(withTimeInterval: connectTimeoutInterval,
@@ -3330,6 +3339,7 @@ final class BLEManager: NSObject, ObservableObject {
         cancelUpdatesForLinkTeardown(reason: "The board connection timed out during the update.")
         resetConfigWriteQueue()
         retireSessionCharacteristics()
+        BLETrace.log("cancel -> \(pending.identifier) (connect timed out)")
         central?.cancelPeripheralConnection(pending)
         peripheral = nil
         connectionState = (central?.state == .poweredOn) ? .idle : .unknown
@@ -3368,6 +3378,7 @@ final class BLEManager: NSObject, ObservableObject {
     }
 
     func disconnect() {
+        BLETrace.log("disconnect from \(connectionState), hint \(connectHint.map { "\($0)" } ?? "none")")
         let pendingOtaReconnect = otaAwaitingReboot != nil ? peripheral : nil
         cancelSecureReadinessWatchdog()
         cancelUpdatesForLinkTeardown(
@@ -3379,6 +3390,7 @@ final class BLEManager: NSObject, ObservableObject {
             // We were already holding a pending auto-reconnect from an earlier unexpected drop.
             // Cancelling a pending (never-established) connect yields NO didDisconnect callback, so
             // settle the UI + widget here rather than waiting for one that won't arrive.
+            BLETrace.log("cancel -> \(target.identifier) (disconnect: pending auto-reconnect)")
             central?.cancelPeripheralConnection(target)
             reconnectTarget = nil
             intentionalDisconnectID = nil
@@ -3397,6 +3409,7 @@ final class BLEManager: NSObject, ObservableObject {
         // didDisconnect, or no terminal callback. Settle it synchronously so none of those outcomes
         // can retry an update after the user explicitly disconnected.
         if let target = pendingOtaReconnect {
+            BLETrace.log("cancel -> \(target.identifier) (disconnect: OTA reboot wait)")
             central?.cancelPeripheralConnection(target)
             stopStatusPolling()
             checkpointLive()
@@ -3423,6 +3436,7 @@ final class BLEManager: NSObject, ObservableObject {
         // the race window, the didDisconnect that follows finds a peripheral we no longer hold
         // and didDisconnectPeripheral treats that as finished business.
         if connectionState == .connecting, reconnectTarget == nil, let pending = peripheral {
+            BLETrace.log("cancel -> \(pending.identifier) (disconnect: connect in progress)")
             central?.cancelPeripheralConnection(pending)
             peripheral = nil
             // The first status frame can land before READY (rememberSecureReadyBoard), and the
@@ -3436,6 +3450,7 @@ final class BLEManager: NSObject, ObservableObject {
             // Scope the intent to this exact board. Late callbacks from any retired board may
             // clear only their own matching intent and can never affect this session.
             intentionalDisconnectID = peripheral.identifier
+            BLETrace.log("cancel -> \(peripheral.identifier) (disconnect: live link)")
             central?.cancelPeripheralConnection(peripheral)
         }
     }
@@ -3452,6 +3467,7 @@ final class BLEManager: NSObject, ObservableObject {
               central.state == .poweredOn,
               connectionState != .connected else { return }
         target.delegate = self
+        BLETrace.log("connect -> \(target.identifier) (auto-reconnect, pending until the board is back)")
         central.connect(target, options: nil)   // stays pending until the board comes back; works backgrounded
     }
 
@@ -6217,6 +6233,7 @@ final class BLEManager: NSObject, ObservableObject {
               owner === self.peripheral, owner.state == .connected else { return }
         let next = configWriteQueue.removeFirst()
         configWriteInFlight = next
+        BLETrace.write(characteristic, next.data, .withResponse)
         owner.writeValue(next.data, for: characteristic, type: .withResponse)
     }
 
@@ -6360,6 +6377,7 @@ final class BLEManager: NSObject, ObservableObject {
     /// post-reboot OTA re-read; the value lands in didUpdateValueFor -> ingestStatus.
     private func readStatusValue() {
         guard let peripheral, let statusChar else { return }
+        BLETrace.read(statusChar)
         peripheral.readValue(for: statusChar)
     }
     /// Reconnect to the peripheral we already hold (used after an OTA reboot).
@@ -6367,6 +6385,7 @@ final class BLEManager: NSObject, ObservableObject {
         guard let central, let peripheral,
               otaOwnerPeripheralID == peripheral.identifier else { return }
         peripheral.delegate = self
+        BLETrace.log("connect -> \(peripheral.identifier) (after OTA reboot)")
         central.connect(peripheral, options: nil)
     }
 
@@ -6380,6 +6399,7 @@ final class BLEManager: NSObject, ObservableObject {
             cancelUpdatesForLinkTeardown(reason: reason)
             return
         }
+        BLETrace.log("cancel -> \(target.identifier) (OTA reboot reconnect timed out: \(reason))")
         central?.cancelPeripheralConnection(target)
         stopStatusPolling()
         checkpointLive()
@@ -6537,6 +6557,7 @@ final class BLEManager: NSObject, ObservableObject {
                 advancePostSyncReadyChain()
                 return
             }
+            BLETrace.log("subscribe -> status")
             peripheral.setNotifyValue(true, for: statusChar)
         case .subscribeOTA:
             guard let otaChar else {
@@ -6544,6 +6565,7 @@ final class BLEManager: NSObject, ObservableObject {
                 advancePostSyncReadyChain()
                 return
             }
+            BLETrace.log("subscribe -> ota")
             peripheral.setNotifyValue(true, for: otaChar)
         case .finishReady:
             readySubscriptionStep = nil
@@ -7722,6 +7744,7 @@ final class BLEManager: NSObject, ObservableObject {
 
     private func ingestStatus(_ data: Data) {
         if let s = try? JSONDecoder().decode(DeviceStatus.self, from: data) {
+            BLETrace.log("status frame \(data.count) B: \(BLETrace.fields(s))")
             // "wiping" rides the frame while the board is still sweeping a deferred buffer erase
             // (absent = idle); the UI shows a brief "clearing buffer" state instead of the
             // about-to-be-zero count. "moto" is the broad Motorola-OUI sub-toggle. Absent =
@@ -7758,6 +7781,8 @@ final class BLEManager: NSObject, ObservableObject {
                 _ = recomputeLiveCounts()
                 liveActivity.update(liveState())
             }
+        } else {
+            BLETrace.log("status frame \(data.count) B did not decode: \(String(decoding: data, as: UTF8.self))")
         }
     }
 
@@ -7834,7 +7859,10 @@ final class BLEManager: NSObject, ObservableObject {
         // by) the sample store, silently losing real hits. Cancel the parked connect and clear the
         // reconnect bookkeeping BEFORE seeding, exactly as disconnect() does. Setting
         // reconnectTarget = nil also clears isReconnecting via its didSet.
-        if let target = reconnectTarget { central?.cancelPeripheralConnection(target) }
+        if let target = reconnectTarget {
+            BLETrace.log("cancel -> \(target.identifier) (sample tour: pending auto-reconnect)")
+            central?.cancelPeripheralConnection(target)
+        }
         reconnectTarget = nil
         // A parked FRESH connect must not survive into the tour either (the connect screen
         // stays reachable while .connecting): if the board turned up mid-demo, the armed
@@ -7842,6 +7870,7 @@ final class BLEManager: NSObject, ObservableObject {
         // handle; didDisconnectPeripheral ignores a peripheral we no longer hold.
         connectTimeoutTimer?.invalidate(); connectTimeoutTimer = nil
         if connectionState == .connecting, let pending = peripheral {
+            BLETrace.log("cancel -> \(pending.identifier) (sample tour: connect in progress)")
             central?.cancelPeripheralConnection(pending)
             peripheral = nil
         }
@@ -8006,6 +8035,8 @@ final class BLEManager: NSObject, ObservableObject {
 
 extension BLEManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        BLETrace.log("central state \(BLETrace.name(central.state)), " +
+                     "authorization \(BLETrace.name(CBManager.authorization))")
         if demoMode { return }      // demo mode pins us as connected
         switch central.state {
         case .poweredOn:
@@ -8078,6 +8109,7 @@ extension BLEManager: CBCentralManagerDelegate {
     /// held: the board's live link (kept up while the process was gone) or the parked
     /// auto-reconnect. Only stored here; adoptRestoredPeripherals acts on it at .poweredOn.
     func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        BLETrace.log("willRestoreState: \((dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral])?.map(\.identifier) ?? [])")
         restoredPeripherals = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
     }
 
@@ -8091,7 +8123,10 @@ extension BLEManager: CBCentralManagerDelegate {
         let restored = restoredPeripherals
         restoredPeripherals = []
         let board = restored.first { $0.identifier == rememberedBoard?.id }
-        for other in restored where other !== board { central.cancelPeripheralConnection(other) }
+        for other in restored where other !== board {
+            BLETrace.log("cancel -> \(other.identifier) (restored link, not the remembered board)")
+            central.cancelPeripheralConnection(other)
+        }
         guard let board else { return }
         reconnectTarget = board
         connectTarget = ConnectTarget(id: board.identifier, carriedKind: rememberedBoard?.kind)
@@ -8132,6 +8167,10 @@ extension BLEManager: CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        BLETrace.log("discover \(peripheral.identifier) rssi \(RSSI) " +
+                     "name \(advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? "-") " +
+                     "connectable \(advertisementData[CBAdvertisementDataIsConnectable] as? Bool ?? false) " +
+                     "mfg \((advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data)?.count ?? 0) B")
         let advertisedName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         let name = advertisedName ?? peripheral.name ?? ACABProfile.advertisedName
         // The kind hint reads the REAL advertised name only, never the fallbacks above.
@@ -8235,11 +8274,16 @@ extension BLEManager: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        BLETrace.log("didConnect \(peripheral.identifier)")
+        BLETrace.linkUp(peripheral)
         // Demo guard: a parked auto-reconnect can still fire a didConnect after the user entered
         // the tour, when the board's re-advertise raced seedDemoData's cancel. Adopting it here
         // would tear the demo out from under the user and file live notifies into the sample store.
         // Drop the connection and leave demo mode intact; the user pairs for real by exiting the tour.
-        if demoMode { central.cancelPeripheralConnection(peripheral); return }
+        if demoMode {
+            BLETrace.log("cancel -> \(peripheral.identifier) (sample tour running)")
+            central.cancelPeripheralConnection(peripheral); return
+        }
         // Global `.connecting` is not identity. A delayed callback from board A may arrive after
         // the user has started connecting board B, so accept only the exact object held for the
         // fresh attempt, pending reconnect, or OTA reboot.
@@ -8248,6 +8292,7 @@ extension BLEManager: CBCentralManagerDelegate {
         let ota = otaAwaitingReboot != nil && self.peripheral === peripheral
             && otaOwnerPeripheralID == peripheral.identifier
         guard fresh || reconnect || ota else {
+            BLETrace.log("cancel -> \(peripheral.identifier) (no connect attempt for this board)")
             central.cancelPeripheralConnection(peripheral)
             return
         }
@@ -8275,6 +8320,7 @@ extension BLEManager: CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral,
                         error: Error?) {
+        BLETrace.log("didFailToConnect \(peripheral.identifier) \(BLETrace.err(error))")
         // A no-timeout pending auto-reconnect shouldn't normally fail, but if the OS reports one for
         // our reconnect target, re-arm rather than silently giving up on the board coming back.
         if reconnectTarget === peripheral {
@@ -8310,6 +8356,8 @@ extension BLEManager: CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral,
                         error: Error?) {
+        // error nil = this app cancelled the link; otherwise the code says who dropped it.
+        BLETrace.log("didDisconnect \(peripheral.identifier) \(BLETrace.err(error))")
         // A disconnect for a peripheral we no longer hold is finished business: the connect
         // timeout / cancel-pending / demo-entry cleanup already cancelled it and settled
         // connectionState inline (a cancelled connect guarantees no didDisconnect, so they
@@ -8417,6 +8465,9 @@ extension BLEManager: CBCentralManagerDelegate {
 
 extension BLEManager: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        BLETrace.log("didDiscoverServices \(peripheral.services?.map { BLETrace.name($0.uuid) } ?? []) " +
+                     BLETrace.err(error))
+        BLETrace.mtu(peripheral)
         switch sessionServiceDiscoveryDisposition(
             callbackOwner: peripheral,
             currentOwner: self.peripheral,
@@ -8447,6 +8498,10 @@ extension BLEManager: CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService,
                     error: Error?) {
+        BLETrace.log("didDiscoverCharacteristics " +
+                     "\(service.characteristics?.map { "\(BLETrace.name($0.uuid)) props 0x\(String($0.properties.rawValue, radix: 16))" } ?? []) " +
+                     BLETrace.err(error))
+        BLETrace.mtu(peripheral)
         switch sessionCharacteristicDiscoveryDisposition(
             callbackOwner: peripheral,
             currentOwner: self.peripheral,
@@ -8500,6 +8555,7 @@ extension BLEManager: CBPeripheralDelegate {
                                    kind: boardKind(for: peripheral.identifier))
             cancelSecureReadinessWatchdog()
             intentionalDisconnectID = peripheral.identifier
+            BLETrace.log("cancel -> \(peripheral.identifier) (board lacks \(missing))")
             central?.cancelPeripheralConnection(peripheral)
             // Keep this unresolved attempt non-idle until its own disconnect callback consumes the
             // scoped intent. Exposing idle here allowed a replacement board to start while the old
@@ -8514,6 +8570,7 @@ extension BLEManager: CBPeripheralDelegate {
         statusChar = discoveredStatus
         otaChar = discoveredOTA
         sessionDiscoveryPhase = .installed
+        BLETrace.log("subscribe -> detections")
         peripheral.setNotifyValue(true, for: discoveredDetections)
         // Merely discovering acab0104 is not enough. OTA waits exclusively for notifications on
         // that characteristic, so capability becomes true only after its CCCD succeeds below.
@@ -8525,6 +8582,8 @@ extension BLEManager: CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
                     error: Error?) {
+        BLETrace.log("subscribed \(BLETrace.name(characteristic.uuid)) notifying " +
+                     "\(characteristic.isNotifying) \(BLETrace.err(error))")
         // CoreBluetooth may deliver a CCCD completion after the old link has already torn down.
         // CBPeripheral itself is reused across reconnects, so compare the characteristic object
         // from fresh discovery too. No retired callback may mark its replacement ready, expose
@@ -8666,6 +8725,7 @@ extension BLEManager: CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic,
                     error: Error?) {
+        BLETrace.value(peripheral, characteristic, error)
         // The peripheral object survives a reconnect, but its discovered characteristic objects
         // do not. Reject a late value/read callback from the retired link by both identities.
         guard callbackBelongsToCurrentSession(
@@ -8691,6 +8751,7 @@ extension BLEManager: CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic,
                     error: Error?) {
+        BLETrace.log("write done <- \(BLETrace.name(characteristic.uuid)) \(BLETrace.err(error))")
         // CoreBluetooth reuses the CBPeripheral object across reconnects. Characteristic identity
         // is the session boundary here: a delayed response carrying the retired characteristic
         // must not consume the replacement session's in-flight KEY tag and falsely open the ACK
@@ -8766,6 +8827,7 @@ extension BLEManager: CBPeripheralDelegate {
     /// has room again. The OTA streamer parks here when a write returns "not ready" and
     /// resumes from this callback, so we never overrun the link.
     func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        BLETrace.log("ready to send write without response")
         guard self.peripheral === peripheral else { return }
         otaResumeStreaming()
     }

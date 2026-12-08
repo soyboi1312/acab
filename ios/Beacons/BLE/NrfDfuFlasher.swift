@@ -70,7 +70,9 @@ final class NrfDfuFlasher: NSObject {
         self.zipURL = zipURL
         self.onProgress = onProgress
         self.onFinalizing = onFinalizing
-        self.onLog = onLog
+        // This flasher's log lines and the DFU library's (LoggerDelegate below) also go to the Dev
+        // build's bench trace; fail, succeed and finishCleanup trace the outcome themselves.
+        self.onLog = { line in BLETrace.log("nrf-dfu \(line)"); onLog(line) }
         self.onFinish = onFinish
     }
 
@@ -220,6 +222,7 @@ final class NrfDfuFlasher: NSObject {
     private func succeed() {
         guard !finished else { return }
         finished = true
+        BLETrace.log("nrf-dfu finished ok")
         finishCleanup(abortTransfer: false)
         onFinish(.success(()))
     }
@@ -242,6 +245,7 @@ final class NrfDfuFlasher: NSObject {
     private func fail(_ e: FlashError) {
         guard !finished else { return }
         finished = true
+        BLETrace.log("nrf-dfu failed: \(e)")
         finishCleanup(abortTransfer: true)
         onFinish(.failure(e))
     }
@@ -257,6 +261,7 @@ final class NrfDfuFlasher: NSObject {
         scanCentral?.stopScan()
         if abortTransfer { _ = controller?.abort() }
         if let central = scanCentral, let peripheral = dfuPeripheral {
+            BLETrace.log("nrf-dfu cancel -> \(peripheral.identifier) (update ended)")
             central.cancelPeripheralConnection(peripheral)
         }
         scanCentral?.delegate = nil
@@ -359,6 +364,7 @@ final class NrfDfuBaselineScanner: NSObject, CBCentralManagerDelegate {
             guard !scanStarted else { return }
             scanStarted = true
             startupTimeout?.cancel(); startupTimeout = nil
+            BLETrace.log("nrf-dfu baseline scan start")
             central.scanForPeripherals(
                 withServices: nil,
                 options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
@@ -398,6 +404,7 @@ final class NrfDfuBaselineScanner: NSObject, CBCentralManagerDelegate {
     private func finish(_ result: Result<Set<UUID>, Error>) {
         guard !finished else { return }
         finished = true
+        BLETrace.log("nrf-dfu baseline scan: \(result)")
         startupTimeout?.cancel(); startupTimeout = nil
         scanTimeout?.cancel(); scanTimeout = nil
         central?.stopScan()

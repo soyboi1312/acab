@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Mac Catalyst entitlements (project.yml points the macosx SDK here). Hand-written, unlike the
+     generated iOS Beacons.entitlements: no App Group, since the widget does not ship on the Mac. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.device.bluetooth</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<!-- The offline buffer's at-rest key lives in the Keychain (BLEManager.keychainInstallKey). A Mac
+	     Catalyst app reaches the data protection Keychain only when signed with a provisioning
+	     profile; without this group Xcode signs with none and every SecItem call fails, so the app
+	     refuses the session ("Secure buffer key storage is unavailable"). -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	</array>
+</dict>
+</plist>
