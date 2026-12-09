@@ -99,7 +99,7 @@ static const KeyBudget BUDGET[] = {
     { "proto",     3, ALWAYS,  "ACAB_BLE_PROTO_VERSION, currently 2; 3 digits of headroom" },
     { "pairw",     3, HEALTHY, "ACAB_PAIR_WINDOW_MS / 1000 = 120 max; open for that long after"
                                " a deliberate power-on" },
-    { "up",        7, ALWAYS,  "millis()/1000; millis wraps at 4294967 s" },
+    { "up",       10, ALWAYS,  "uint32 seconds from the 64-bit esp_timer (no 49.7-day millis wrap)" },
     { "total",    10, ALWAYS,  "uint32 counter, unbounded" },
     { "ble",       5, ALWAYS,  "bool" },
     { "wifi",      5, ALWAYS,  "bool" },

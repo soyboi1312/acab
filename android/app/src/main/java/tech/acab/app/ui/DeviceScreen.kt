@@ -3841,11 +3841,17 @@ private fun VolumeSlider(
     }
 }
 
-/** Seconds to a short "1h 22m" or "22m" string. */
-private fun uptimeText(seconds: Int): String {
-    val h = seconds / 3600
+/** Seconds to a short "2d 5h" (from a day up), "1h 22m" or "22m" string.
+ *  TWIN: iOS DeviceView.uptimeText(seconds:). */
+internal fun uptimeText(seconds: Int): String {
+    val d = seconds / 86400
+    val h = (seconds % 86400) / 3600
     val m = (seconds % 3600) / 60
-    return if (h > 0) "${h}h ${m}m" else "${m}m"
+    return when {
+        d > 0 -> "${d}d ${h}h"
+        h > 0 -> "${h}h ${m}m"
+        else -> "${m}m"
+    }
 }
 
 /** The name a managed-device row shows, and the one its controls speak. */
