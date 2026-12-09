@@ -122,7 +122,11 @@ struct FinderView: View {
 
 /// The finder's one instruction. The beacon, not the phone, measures the signal, so walking the
 /// phone around on its own changes nothing. TWIN: android DetailScreen.kt `FINDER_HINT`.
+#if targetEnvironment(macCatalyst)
+let finderHint = "Carry the beacon as you walk. It hears the signal, not this Mac. The number climbs toward 0 as you get closer."
+#else
 let finderHint = "Carry the beacon as you walk. It hears the signal, not your phone. The number climbs toward 0 as you get closer."
+#endif
 
 /// A camera hunt holds the beacon's Wi-Fi on that camera's channel (ble-protocol.md *Finder focus*),
 /// so it hears no other Wi-Fi meanwhile. TWIN: android DetailScreen.kt `FINDER_CAMERA_NOTE`.

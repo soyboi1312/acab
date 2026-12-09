@@ -64,7 +64,11 @@ struct ChecklistRows {
         if ble.locationAuthorized { return "allowed; Map and background Live Mode are ready" }
         #endif
         if ble.locationRestricted { return "restricted by device policy; detection still works" }
+        #if targetEnvironment(macCatalyst)
+        if ble.locationDenied { return "off in System Settings; detection still works" }
+        #else
         if ble.locationDenied { return "off in iOS settings; detection still works" }
+        #endif
         return "optional; not decided yet"
     }
 
@@ -76,10 +80,17 @@ struct ChecklistRows {
         // deliver. Every other row on this sheet folds the system's answer in (Live Mode reads
         // liveActivitiesEnabled, Location reads locationDenied / locationRestricted), Settings'
         // notify card already warns on exactly this state, and Android's twin row says BLOCKED.
+        #if targetEnvironment(macCatalyst)
+        if !ble.demoMode, ble.notifier.mutedBySystem {
+            return "\(count) chosen, but macOS is blocking them; turn notifications on for beacons in System Settings"
+        }
+        return "\(count) categor\(count == 1 ? "y" : "ies") enabled on this Mac"
+        #else
         if !ble.demoMode, ble.notifier.mutedBySystem {
             return "\(count) chosen, but iOS is blocking them; turn notifications on for beacons in Settings"
         }
         return "\(count) categor\(count == 1 ? "y" : "ies") enabled on this phone"
+        #endif
     }
 
     var liveModeDetail: String {
@@ -95,7 +106,11 @@ struct ChecklistRows {
     }
 
     var bufferDetail: String {
+        #if targetEnvironment(macCatalyst)
+        if ble.bufferingOn { return renderBoardCopy("on; the {noun} retains hits while this Mac is away", kind) }
+        #else
         if ble.bufferingOn { return renderBoardCopy("on; the {noun} retains hits while this phone is away", kind) }
+        #endif
         return "off; turn it on under Beacon if you want away-time hits retained"
     }
 }

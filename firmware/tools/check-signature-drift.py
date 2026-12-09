@@ -134,7 +134,37 @@ def repo_root():
 
 def read_local(rel):
     with open(os.path.join(repo_root(), rel), encoding="utf-8") as f:
-        return f.read()
+        text = f.read()
+    return iphone_source(text) if rel.endswith(".swift") else text
+
+
+_MAC_FENCE = re.compile(r"\s*#if\s+(!?)targetEnvironment\(macCatalyst\)\s*(?://.*)?$")
+
+
+def iphone_source(text):
+    """A Swift file as the iPhone build compiles it: every `#if targetEnvironment(macCatalyst)`
+    and `#if !targetEnvironment(macCatalyst)` loses its Mac arm and its directive lines. The pins
+    here compare the iPhone app with Android, and the Mac Catalyst build's own wording has no
+    Android twin; read raw, a Mac arm is a second declaration of a pinned name, or a line that
+    splits a pinned arm sequence. Other #if blocks pass through untouched."""
+    out, stack = [], []   # per open #if: None (not a Mac fence) or whether its current arm is iPhone's
+    for line in text.split("\n"):
+        directive = line.strip()
+        if directive.startswith("#if"):
+            fence = _MAC_FENCE.match(line)
+            stack.append(fence.group(1) == "!" if fence else None)
+            if fence:
+                continue
+        elif directive.startswith("#elseif") and stack and stack[-1] is not None:
+            raise ValueError("#elseif on a Mac Catalyst fence: iphone_source cannot tell its arms apart")
+        elif directive.startswith("#else") and stack and stack[-1] is not None:
+            stack[-1] = not stack[-1]
+            continue
+        elif directive.startswith("#endif") and stack and stack.pop() is not None:
+            continue
+        if False not in stack:
+            out.append(line)
+    return "\n".join(out)
 
 
 def latest_release(repo):
@@ -3579,16 +3609,15 @@ SHARED_SHAPES = (
             # panel, so the two spans below are the only pin on where it sits.
             ("iOS breadcrumb caption", IOS_DETECTION_DETAIL,
              r"private func locationPanel\(_ coord: CLLocationCoordinate2D\) -> some View \{(.*?)\n    \}",
-             # Anchored on the else branch, which is the LAST of the panel's two thumbnail renders
-             # (tappable when a Map tab is mounted to receive the handoff, plain when none is), so
-             # the caption is pinned after both rather than after whichever comes first. The span
-             # ends at that branch's own closing brace, so the caption has to be a SIBLING of the
-             # whole if/else and not a child of either arm. Inside the else it would render only
-             # on the board-less saved-log sheet, and the ordinary dossier, where a Map tab is
-             # mounted to take the handoff, would keep drawing the dashed trail over the thumbnail
-             # with nothing saying it is the phone's own path.
+             # Anchored on the panel's one thumbnail render, the Open in Map button (every dossier
+             # host has a Map to take the handoff since the saved log got its own, ConnectView's
+             # SavedLogTabs), and on the END of that button's modifier chain, its spoken label. So
+             # the caption has to be the button's next SIBLING: inside the label closure it would
+             # become part of the tap target and of the button's spoken name, and anywhere else
+             # it would no longer sit under the thumbnail whose dashed trail it explains.
              (("the caption sits under the thumbnail",
-               r"\} else \{\s*\n\s*mapThumbnail\(coord\)[\s\S]*?\n\s*\}\s*\n\s*"
+               r"Button \{ openInMap\(coord\) \} label: \{\s*\n\s*mapThumbnail\(coord\)[\s\S]*?"
+               r'\.accessibilityLabel\(hasTrackerTrail[^)]*?: "Open in Map"\)\s*\n\s*'
                r'if hasTrackerTrail \{\s*\n\s*Label\("Phone breadcrumb trail'),
               ("and it renders once", r'"Phone breadcrumb trail · this session"'))),
             ("Android breadcrumb caption", AND_DETAIL_SCREEN,

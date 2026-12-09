@@ -1968,7 +1968,11 @@ final class BLEManager: NSObject, ObservableObject {
     /// because the board holds one link at a time (CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1) and stops
     /// advertising while it has one: a paired phone running Live Mode reconnects first after the
     /// power cycle and the new phone never sees the board inside its window.
+    #if targetEnvironment(macCatalyst)
+    static let pairWindowHint = "turn off Bluetooth on any other device that uses the {noun}, then turn the {noun} off and on and connect within two minutes."
+    #else
     static let pairWindowHint = "turn off Bluetooth on any other phone that uses the {noun}, then turn the {noun} off and on and connect within two minutes."
+    #endif
     @Published private(set) var discovered: [DiscoveredDevice] = []
     /// The board the connect screen is about: set when a connect begins (a picker tap, or the
     /// auto-reconnect armed after a drop) and KEPT after that attempt ends, so a failure hint and
@@ -2616,8 +2620,13 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var unreadableLogNotice: String?
     func dismissUnreadableLogNotice() { unreadableLogNotice = nil }
     /// Android's UNREADABLE_LOG_NOTICE byte for byte. Lowercase-first body copy.
+    #if targetEnvironment(macCatalyst)
+    static let unreadableLogNoticeText =
+        "an earlier saved log could not be opened, so this Mac kept it aside and started a new one."
+    #else
     static let unreadableLogNoticeText =
         "an earlier saved log could not be opened, so this phone kept it aside and started a new one."
+    #endif
 
     private var histReceived = 0                       // records counted this drain (filed OR ignored)
     private var lastGoodSeq: UInt32 = 0                // highest contiguous seq filed this drain
@@ -8660,8 +8669,13 @@ extension BLEManager: CBPeripheralDelegate {
         // or any handshake write is queued. A generated-but-uncommitted key would let the board
         // encrypt evidence that becomes permanently unreadable after this process exits.
         guard let bufferKey = bufferKeyHex() else {
+            #if targetEnvironment(macCatalyst)
+            connectHint = .secureSetup(
+                "Secure buffer key storage is unavailable. Unlock this Mac and reconnect.")
+            #else
             connectHint = .secureSetup(
                 "Secure buffer key storage is unavailable. Unlock your phone and reconnect.")
+            #endif
             disconnect()
             return
         }

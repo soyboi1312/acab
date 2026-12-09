@@ -953,16 +953,28 @@ struct DetectionsView: View {
             }
             Button(ble.demoMode ? "Clear Sample" : "Clear Log", role: .destructive) {
                 if !ble.clearDetections() {
+                    #if targetEnvironment(macCatalyst)
+                    exportProblem = ExportProblem(
+                        title: "Couldn't clear log",
+                        message: "The saved log could not be secured for deletion. Nothing was cleared. Try again while this Mac is unlocked.")
+                    #else
                     exportProblem = ExportProblem(
                         title: "Couldn't clear log",
                         message: "The saved log could not be secured for deletion. Nothing was cleared. Try again while the phone is unlocked.")
+                    #endif
                 }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
+            #if targetEnvironment(macCatalyst)
+            Text(ble.demoMode
+                 ? "This clears only the sample rows. Your saved detection log stays unchanged."
+                 : "This deletes the log on this Mac, including the app's copies of earlier exports, and can't be undone. If this is evidence, export it first and save or send it somewhere else. Only a copy outside the app survives.")
+            #else
             Text(ble.demoMode
                  ? "This clears only the sample rows. Your saved detection log stays unchanged."
                  : "This deletes the log on this phone, including the app's copies of earlier exports, and can't be undone. If this is evidence, export it first and save or send it somewhere else. Only a copy outside the app survives.")
+            #endif
         }
     }
 
@@ -1437,11 +1449,19 @@ struct DetectionsView: View {
         }
         switch scope {
         case .active where offlineOnly:
+            #if targetEnvironment(macCatalyst)
+            return "No offline-recorded detections yet. The board buffers these while this Mac is away."
+            #else
             return "No offline-recorded detections yet. The board buffers these while your phone is away."
+            #endif
         case .active: return "Nothing was heard in the last \(Int(activeNearbyInterval)) seconds. Earlier detections stay under all."
         case .new:    return "Everything here is marked seen. New hits show up as they arrive."
         case .all:
+            #if targetEnvironment(macCatalyst)
+            if offlineOnly { return "No offline-recorded detections yet. The board buffers these while this Mac is away." }
+            #else
             if offlineOnly { return "No offline-recorded detections yet. The board buffers these while your phone is away." }
+            #endif
             // ALPR gets a specific line because a quiet result there means something different:
             // most current installs are RF-silent (see the site + faq), so absence is expected,
             // not a failure, and the map is the primary ALPR surface.

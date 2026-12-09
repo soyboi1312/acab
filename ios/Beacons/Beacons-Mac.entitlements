@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Mac Catalyst entitlements (project.yml points the macosx SDK here). Hand-written, unlike the
-     generated iOS Beacons.entitlements: no App Group, since the widget does not ship on the Mac. -->
+     generated iOS Beacons.entitlements: no App Group, since the widget does not ship on the Mac.
+     Beacons Dev signs with Beacons-Mac-Dev.entitlements, this file plus serial-port access:
+     keep the two in step. -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.app-sandbox</key>

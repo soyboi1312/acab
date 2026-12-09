@@ -15,13 +15,25 @@ struct BufferClearConfirmationCopy: Equatable {
 func bufferClearConfirmationCopy(bufferedCount: Int,
                                  keyMismatch: Bool) -> BufferClearConfirmationCopy {
     if keyMismatch {
+        #if targetEnvironment(macCatalyst)
+        return BufferClearConfirmationCopy(
+            title: "Erase the board’s retained offline history and transfer future buffering to this Mac?",
+            message: "This permanently erases the board’s preserved offline history. Any history only readable by the originating device will be permanently lost. The app will then install this Mac’s buffer key for future offline transfers.")
+        #else
         return BufferClearConfirmationCopy(
             title: "Erase the board’s retained offline history and transfer future buffering to this phone?",
             message: "This permanently erases the board’s preserved offline history. Any history only readable by the originating phone will be permanently lost. The app will then install this phone’s buffer key for future offline transfers.")
+        #endif
     }
+    #if targetEnvironment(macCatalyst)
+    return BufferClearConfirmationCopy(
+        title: "Erase \(bufferedCount) buffered detection\(bufferedCount == 1 ? "" : "s") on the board?",
+        message: "This permanently wipes the board's offline log and can't be undone. Detections already synced to this Mac stay in your log; anything not yet synced is lost.")
+    #else
     return BufferClearConfirmationCopy(
         title: "Erase \(bufferedCount) buffered detection\(bufferedCount == 1 ? "" : "s") on the board?",
         message: "This permanently wipes the board's offline log and can't be undone. Detections already synced to this phone stay in your log; anything not yet synced is lost.")
+    #endif
 }
 
 /// The Desert card's still-silent notice, byte-identical to the Android twin
@@ -2127,9 +2139,15 @@ struct DeviceView: View {
                 Spacer(minLength: 0)
             }
             combinedUpdateButton(title: "Update")
+            #if targetEnvironment(macCatalyst)
+            Text("Installs over Bluetooth and usually takes about 2-3 minutes. The board restarts on its own partway through. Keep this Mac next to the beacon with the app open until it finishes.")
+                .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            #else
             Text("Installs over Bluetooth and usually takes about 2-3 minutes. The board restarts on its own partway through. Keep this phone next to the beacon with the app open until it finishes.")
                 .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
                 .fixedSize(horizontal: false, vertical: true)
+            #endif
         }
     }
 
@@ -2175,9 +2193,15 @@ struct DeviceView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if ble.combinedState.isRunning {
+                #if targetEnvironment(macCatalyst)
+                Text("Keep this Mac next to the beacon with the app open. Don't lock it or leave this screen.")
+                    .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                #else
                 Text("Keep this phone next to the beacon with the app open. Don't lock it or leave this screen.")
                     .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
                     .fixedSize(horizontal: false, vertical: true)
+                #endif
             }
             combinedControlButtons
         }
@@ -2499,17 +2523,31 @@ struct DeviceView: View {
             ForEach(ble.status?.bufferHealthNotices ?? [], id: \.self) {
                 BufferHealthBanner(notice: $0)
             }
+            #if targetEnvironment(macCatalyst)
+            radioToggle("Store detections offline", "board records while this Mac is away \u{00B7} replays on reconnect", isOn: Binding(
+                get: { bufferOn }, set: {
+                    bufferOn = $0; pending.insert(.buffer)
+                    awaitConfirmation(.buffer); ble.setBufferingEnabled($0)
+                }))
+            #else
             radioToggle("Store detections offline", "board records while your phone is away \u{00B7} replays on reconnect", isOn: Binding(
                 get: { bufferOn }, set: {
                     bufferOn = $0; pending.insert(.buffer)
                     awaitConfirmation(.buffer); ble.setBufferingEnabled($0)
                 }))
+            #endif
             // What the switch costs, in place, because a seized board is the case it changes
             // (FAQ q-buffer, privacy.html). Byte-identical to the note under the Android twin's
             // toggle in DeviceScreen.kt's bufferContent.
+            #if targetEnvironment(macCatalyst)
+            Text("the board keeps the key and this Mac's last position \u{00B7} anyone who takes the board can read what it stored")
+                .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            #else
             Text("the board keeps the key and your phone's last position \u{00B7} anyone who takes the board can read what it stored")
                 .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
                 .fixedSize(horizontal: false, vertical: true)
+            #endif
             if shouldOfferBufferClear(
                 isDemoMode: ble.demoMode,
                 bufferOn: bufferOn,
@@ -2819,24 +2857,42 @@ struct DeviceView: View {
     // is a perfectly normal setup, and arguably the main one for a device you keep in a bag.
     private var notifyCard: some View {
         VStack(alignment: .leading, spacing: 14) {
+            #if targetEnvironment(macCatalyst)
+            CardKicker("NOTIFICATIONS")   // not "MAC NOTIFICATIONS": in caps that reads as a MAC address
+            #else
             CardKicker("PHONE NOTIFICATIONS")
+            #endif
 
             if !ble.demoMode, ble.notifier.mutedBySystem {
                 // A green toggle over a dead feature is the worst outcome here: the user believes
                 // they are covered. Say it plainly instead.
+                #if targetEnvironment(macCatalyst)
+                Text("macOS is blocking these. Turn notifications on for beacons in System Settings, or nothing here will arrive.")
+                    .font(ACABTheme.font(.caption2, tabular: true)).foregroundStyle(ACABTheme.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+                #else
                 Text("iOS is blocking these. Turn notifications on for beacons in Settings, or nothing here will arrive.")
                     .font(ACABTheme.font(.caption2, tabular: true)).foregroundStyle(ACABTheme.warn)
                     .fixedSize(horizontal: false, vertical: true)
+                #endif
                 openSettingsButton
             }
 
             // TWIN: android DeviceScreen.kt `notifyCardExplainer`, the same two sentences with
             // "Android" in the platform hole.
+            #if targetEnvironment(macCatalyst)
+            Text(ble.demoMode
+                 ? "Preview which categories you could enable. Nothing is saved and macOS won't ask permission."
+                 : "Pick what's worth a notification. Every category is off until you turn it on, and macOS asks permission the first time you do.")
+                .font(ACABTheme.font(.caption2, tabular: true)).foregroundStyle(ACABTheme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+            #else
             Text(ble.demoMode
                  ? "Preview which categories you could enable. Nothing is saved and iOS won't ask permission."
                  : "Pick what's worth a notification. Every category is off until you turn it on, and iOS asks permission the first time you do.")
                 .font(ACABTheme.font(.caption2, tabular: true)).foregroundStyle(ACABTheme.faint)
                 .fixedSize(horizontal: false, vertical: true)
+            #endif
 
             VStack(spacing: 12) {
                 ForEach(DetectionNotifier.notifiableTypes, id: \.self) { t in
@@ -2976,7 +3032,11 @@ struct DeviceView: View {
             ble.phoneNotificationEnabled($0)
         }.count
         if !ble.demoMode, ble.notifier.mutedBySystem, n > 0 {
+            #if targetEnvironment(macCatalyst)
+            return "\(n) ON \u{00B7} BLOCKED BY MACOS"
+            #else
             return "\(n) ON \u{00B7} BLOCKED BY IOS"
+            #endif
         }
         return n == 0 ? "OFF" : "\(n) ON"
     }
@@ -2991,7 +3051,11 @@ struct DeviceView: View {
                             in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
         }
         .buttonStyle(.plain)
+        #if targetEnvironment(macCatalyst)
+        .accessibilityHint("Opens this app's settings")
+        #else
         .accessibilityHint("Opens this app's iOS settings")
+        #endif
     }
 
     /// THREE WORDINGS, chosen by the connected board's firmware. From 2.2.3 (the status carries
@@ -3025,24 +3089,30 @@ struct DeviceView: View {
         switch ble.alertMode {
         case .buzzer:  return "board beeps when it spots gear"
         #if targetEnvironment(macCatalyst)
-        // A Mac has no haptics and no Live Mode, so there Vibrate only quiets the board.
+        // A Mac has no haptics and no Live Mode, so there Vibrate only quiets the board and
+        // Silent has no phone feedback to turn off.
         case .vibrate: return separate
             ? "detection beeps off. This Mac can't vibrate; notifications you turn on still announce new hits."
             : quiet
             ? "all board sounds off. This Mac can't vibrate; notifications you turn on still announce new hits."
             : "detection beeps off, the shutdown cue still plays unless volume is 0. This Mac can't vibrate; notifications you turn on still announce new hits."
+        case .silent:  return separate
+            ? "detection beeps off"
+            : quiet
+            ? "all board sounds off"
+            : "detection beeps off, the shutdown cue still plays unless volume is 0"
         #else
         case .vibrate: return separate
             ? "detection beeps off. This phone buzzes on new hits while the app is open. Use Live Mode for locked-screen alerts."
             : quiet
             ? "all board sounds off. This phone buzzes on new hits while the app is open. Use Live Mode for locked-screen alerts."
             : "detection beeps off, the shutdown cue still plays unless volume is 0. This phone buzzes on new hits while the app is open. Use Live Mode for locked-screen alerts."
-        #endif
         case .silent:  return separate
             ? "detection beeps and phone feedback off"
             : quiet
             ? "all board sounds and phone feedback off"
             : "detection beeps and phone feedback off, the shutdown cue still plays unless volume is 0"
+        #endif
         }
     }
 
@@ -3229,9 +3299,15 @@ struct DeviceView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("\(ble.boardOnlyMuteCount) board-only mute\(ble.boardOnlyMuteCount == 1 ? "" : "s")")
                             .font(ACABTheme.font(.body, weight: .medium)).foregroundStyle(ACABTheme.text)
+                        #if targetEnvironment(macCatalyst)
+                        Text("Created from another device. This beacon reports only the count, so this Mac cannot show or remove those devices individually.")
+                            .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                        #else
                         Text("Created from another phone. This beacon reports only the count, so this phone cannot show or remove those devices individually.")
                             .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
                             .fixedSize(horizontal: false, vertical: true)
+                        #endif
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -3255,18 +3331,30 @@ struct DeviceView: View {
             radioToggle("Always use higher contrast",
                         "brighter secondary text, heavier type and clearer control edges \u{00B7} off follows the system contrast settings",
                         isOn: $contrast.alwaysHigher)
+            #if targetEnvironment(macCatalyst)
+            if contrast.systemIncreased {   // macOS has no bold text setting to describe
+                Text("macOS increase contrast is on, so higher contrast stays on while this switch is off.")
+                    .font(ACABTheme.font(.caption2, tabular: true)).foregroundStyle(ACABTheme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            #else
             Text(contrast.systemIncreased
                  ? "iOS increase contrast is on, so higher contrast stays on while this switch is off."
                  : "text size follows the iOS settings, and iOS bold text adds weight on top of this.")
                 .font(ACABTheme.font(.caption2, tabular: true)).foregroundStyle(ACABTheme.faint)
                 .fixedSize(horizontal: false, vertical: true)
+            #endif
         }
         .groupedCell()
     }
 
     private var displayKicker: String {
         if contrast.alwaysHigher { return "HIGHER CONTRAST \u{00B7} ALWAYS" }
+        #if targetEnvironment(macCatalyst)
+        if contrast.systemIncreased { return "HIGHER CONTRAST \u{00B7} FROM MACOS" }
+        #else
         if contrast.systemIncreased { return "HIGHER CONTRAST \u{00B7} FROM IOS" }
+        #endif
         return "DEFAULT CONTRAST"
     }
 

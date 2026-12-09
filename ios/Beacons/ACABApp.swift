@@ -9,6 +9,9 @@ struct ACABApp: App {
     @StateObject private var alpr = ALPRStore.shared
     @StateObject private var contrast = ContrastPreference.shared
     @Environment(\.scenePhase) private var scenePhase
+    #if targetEnvironment(macCatalyst) && BLE_TRACE
+    @State private var showUSBConsole = false
+    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -64,7 +67,19 @@ struct ACABApp: App {
                     // resume it if the user never turned it off (see DriveModeState).
                     if phase == .active { ble.reconcileDriveMode() }
                 }
+                #if targetEnvironment(macCatalyst) && BLE_TRACE
+                .sheet(isPresented: $showUSBConsole) { USBConsoleView().preferredColorScheme(.dark) }
+                #endif
         }
+        #if targetEnvironment(macCatalyst) && BLE_TRACE
+        // Beacons Dev on the Mac only: a read-only view of a plugged-in board's USB serial port.
+        .commands {
+            CommandMenu("Debug") {
+                Button("USB Console…") { showUSBConsole = true }
+                    .keyboardShortcut("u", modifiers: [.command, .option])
+            }
+        }
+        #endif
     }
 }
 
