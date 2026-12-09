@@ -27,7 +27,8 @@ wrong thing when you are hunting an unknown vendor. So the checklist stands: ena
 confirm you are seeing junk, THEN drive.
 
 Survives USB CDC drops (the ESP32-S3's CDC goes away on reset) by reopening, so a board reboot
-mid-capture costs you a line, not the session.
+mid-capture costs you a line, not the session. If the port will not open, the log says why and the
+script keeps retrying; a "busy" reason means another program holds it, so close that one.
 
 Keep the host awake for the whole capture: lid open, on power, and run it as
 `caffeinate -i ./capture-log.py`. On battery a Mac sleeps when the lid closes whatever caffeinate
@@ -106,12 +107,22 @@ def main():
     stamp("type a note + return at any time to drop a ground-truth marker; ctrl-C to stop")
 
     def reader():
+        failed = None
         while True:
             try:
                 sp = serial.Serial(port, args.baud, timeout=1)
-            except Exception:
+            except Exception as e:
+                # Say why, once per reason: a port another program holds exclusively otherwise
+                # looks like a quiet board, and the capture comes back empty.
+                why = os.strerror(e.errno) if getattr(e, "errno", None) else str(e)
+                if why != failed:
+                    failed = why
+                    stamp(f"-- can't open {port} ({why}); retrying every second --")
                 time.sleep(1)
                 continue
+            if failed:
+                failed = None
+                stamp(f"-- {port} open --")
             try:
                 while True:
                     raw = sp.readline()
