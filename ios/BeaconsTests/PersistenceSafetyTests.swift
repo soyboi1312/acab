@@ -187,6 +187,47 @@ final class PersistenceSafetyTests: XCTestCase {
             removeLegacy: { removals += 1 }))
         XCTAssertEqual(removals, 0)
     }
+
+    // MARK: protected file state (the Mac's locked-screen launch)
+
+    /// Only "no such file" may load as empty. FAILS if a permission failure (what a locked Mac
+    /// answers for a file that is there: NSCocoaErrorDomain 257) or any failure the rule does not
+    /// know reads as absent, which is the state the next save overwrites.
+    func testProtectedFileStateCallsOnlyNoSuchFileAbsent() {
+        XCTAssertEqual(protectedFileState {}, .readable)
+        XCTAssertEqual(protectedFileState { throw CocoaError(.fileReadNoSuchFile) }, .absent)
+        XCTAssertEqual(protectedFileState { throw CocoaError(.fileNoSuchFile) }, .absent)
+        XCTAssertEqual(protectedFileState { throw POSIXError(.ENOENT) }, .absent)
+        // The two a locked Mac answers with (measured 2026-12-10, macOS 27.2): 257 from
+        // Data(contentsOf:), 513 from FileHandle(forReadingFrom:), both over EPERM.
+        XCTAssertEqual(protectedFileState { throw CocoaError(.fileReadNoPermission) }, .unreadable)
+        XCTAssertEqual(protectedFileState { throw CocoaError(.fileWriteNoPermission) }, .unreadable)
+        XCTAssertEqual(protectedFileState { throw POSIXError(.EPERM) }, .unreadable)
+        XCTAssertEqual(protectedFileState { throw POSIXError(.EACCES) }, .unreadable)
+        XCTAssertEqual(protectedFileState { throw WriteFailure.refused }, .unreadable,
+                       "an unknown failure is never proof that the file is gone")
+    }
+
+    /// The same rule against the errors Foundation really raises, for both reads the app makes:
+    /// the whole file (the loaders) and one byte through a FileHandle (the Mac's launch check). A
+    /// file with no read permission stands in for the locked screen: it fails with the same 257.
+    func testProtectedFileStateOnRealFiles() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("list.json")
+        func states() -> [ProtectedFileState] {
+            [protectedFileState { _ = try Data(contentsOf: file) },
+             protectedFileState { _ = try FileHandle(forReadingFrom: file).read(upToCount: 1) }]
+        }
+        XCTAssertEqual(states(), [.absent, .absent])
+        try Data().write(to: file)
+        XCTAssertEqual(states(), [.readable, .readable], "an empty file is there and readable")
+        try Data("[]".utf8).write(to: file)
+        XCTAssertEqual(states(), [.readable, .readable])
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        XCTAssertEqual(states(), [.unreadable, .unreadable])
+    }
 }
 
 final class BufferKeyDurabilityTests: XCTestCase {

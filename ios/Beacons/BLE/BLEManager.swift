@@ -1058,6 +1058,27 @@ func deletePersistedLogFiles(_ store: URL) -> Bool {
 
 func persistedDetectionLoadAllowed(clearPending: Bool) -> Bool { !clearPending }
 
+/// What one attempt to read a protected file (the mute list, the watch list, the detections
+/// store) says about it. Only `absent` may load as empty. `unreadable` is a file that is there and
+/// cannot be opened now, and calling that one empty lets the next save replace it.
+enum ProtectedFileState: Equatable { case absent, unreadable, readable }
+
+/// Decided from the read's own error, so no second call has to agree with it: "no such file" is
+/// absent, every other failure is a file that is there. `attempt` is the read, and the test seam.
+/// Pure, so PersistenceSafetyTests pins it without a locked screen.
+func protectedFileState(reading attempt: () throws -> Void) -> ProtectedFileState {
+    do {
+        try attempt()
+        return .readable
+    } catch {
+        let e = error as NSError
+        let missing = e.domain == NSCocoaErrorDomain
+            ? e.code == NSFileReadNoSuchFileError || e.code == NSFileNoSuchFileError
+            : e.domain == NSPOSIXErrorDomain && e.code == Int(ENOENT)
+        return missing ? .absent : .unreadable
+    }
+}
+
 /// What a detections checkpoint does once the demo and Clear-tombstone refusals have passed,
 /// decided before the whole-store snapshot is paid for. Pure, so PersistenceSafetyTests pins the
 /// order without touching disk.
@@ -2797,6 +2818,10 @@ final class BLEManager: NSObject, ObservableObject {
     /// True once loadProtectedFilesIfAvailable has read the lists and the history. Until then no
     /// central exists, so nothing can be filed or pushed over empty lists (see that function).
     private var protectedFilesLoaded = false
+    #if targetEnvironment(macCatalyst)
+    /// The pending retry of a load that found the files unreadable (scheduleProtectedLoadRetry).
+    private var protectedLoadRetryTimer: Timer?
+    #endif
     private var lastPublish = Date.distantPast     // when we last pushed to @Published
     private let publishInterval: TimeInterval = 0.3   // ~3 Hz ceiling on UI updates
     // Backgrounded, nothing is on screen, yet every publish still re-renders the mounted SwiftUI
@@ -3072,6 +3097,14 @@ final class BLEManager: NSObject, ObservableObject {
     /// TWIN: Android's managedListsReady gate.
     private func loadProtectedFilesIfAvailable() {
         guard !protectedFilesLoaded, UIApplication.shared.isProtectedDataAvailable else { return }
+        #if targetEnvironment(macCatalyst)
+        // The Mac answers isProtectedDataAvailable true with its screen locked, while every read of
+        // these files fails and a write over them succeeds (measured 2026-12-10, macOS 27.2). So
+        // the files answer for themselves, and no notification is waited for: the load is tried
+        // again until they open. Not while sample data is up either: this would put the real lists
+        // under the tour's, and exitDemo would then restore the empty lists the tour saved.
+        guard !demoMode, protectedFilesReadable() else { scheduleProtectedLoadRetry(); return }
+        #endif
         protectedFilesLoaded = true
         loadIgnored()
         pruneExpiredMutes()
@@ -3084,6 +3117,37 @@ final class BLEManager: NSObject, ObservableObject {
         armReconnect()   // a board restored while locked has been waiting for these files
         if driveModeOn, !sessionHeldForUpdate { driveModeLinkLost() }   // its counter's grace starts now
     }
+    #if targetEnvironment(macCatalyst)
+
+    /// False while any protected file is there but cannot be opened (protectedFileState). One byte
+    /// is enough to ask, so the launch pays nothing for a large log. Touches no manager state, so
+    /// loadPersistedDetections may call it from persistQueue.
+    private func protectedFilesReadable() -> Bool {
+        ![ignoreURL, watchURL, persistURL].contains { url in
+            guard let url else { return false }
+            return protectedFileState {
+                _ = try FileHandle(forReadingFrom: url).read(upToCount: 1)
+            } == .unreadable
+        }
+    }
+
+    /// Try the load again shortly, and keep trying while the files stay unreadable (each failed
+    /// attempt lands back here). Until one succeeds protectedFilesLoaded is false, which holds off
+    /// auto-reconnect and, on the Mac, every write to these files (persistManagedList,
+    /// persistDetections).
+    private func scheduleProtectedLoadRetry() {
+        guard protectedLoadRetryTimer == nil else { return }
+        // ponytail: a 2 s poll for as long as a load is owed, so for as long as the screen stays
+        // locked. macOS posts nothing at the unlock (measured 2026-12-10: no protected-data, app
+        // or scene notification reached a copy launched under the lock). Swap this for a
+        // notification if one ever arrives dependably.
+        protectedLoadRetryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) {
+            [weak self] _ in
+            self?.protectedLoadRetryTimer = nil
+            self?.loadProtectedFilesIfAvailable()
+        }
+    }
+    #endif
 
     // MARK: - Intent
 
@@ -4865,7 +4929,13 @@ final class BLEManager: NSObject, ObservableObject {
         scheduleRetryOnFailure: Bool = true,
         scrubPendingLegacyOnSuccess: Bool = true
     ) -> Bool {
+        #if targetEnvironment(macCatalyst)
+        // Never over a list this launch has not read yet: on the Mac the window can be in use
+        // while the load is still owed (loadProtectedFilesIfAvailable).
+        let saved = protectedFilesLoaded && writeProtectedList(value, to: url)
+        #else
         let saved = writeProtectedList(value, to: url)
+        #endif
         managedListPersistenceState.record(kind, succeeded: saved)
         managedListSavePending = managedListPersistenceState.hasPendingWrites
         if saved {
@@ -6812,6 +6882,15 @@ final class BLEManager: NSObject, ObservableObject {
         guard persistedDetectionLoadAllowed(
             clearPending: persistedDetectionClearTombstone.isPending
         ) else { completion?(false); return }
+        #if targetEnvironment(macCatalyst)
+        // The saved log has not been read yet (loadProtectedFilesIfAvailable), so the store is not
+        // the whole log: the same refusal as refuseUntilLoaded below, replayed when the load lands.
+        guard protectedFilesLoaded else {
+            checkpointRefusedDuringLoad = true
+            completion?(false)
+            return
+        }
+        #endif
         switch detectionCheckpointStep(loadPending: persistedLoadPendingToken != nil,
                                        storeIsEmpty: store.isEmpty,
                                        revision: storeRevision, savedRevision: savedStoreRevision) {
@@ -7039,6 +7118,19 @@ final class BLEManager: NSObject, ObservableObject {
         // race a checkpoint write of the same file. exitDemo() re-runs this after clearing the tour.
         persistQueue.async { [weak self] in
             guard let self else { return }
+            #if targetEnvironment(macCatalyst)
+            // The screen can lock between the launch check and this read, and exitDemo's reload
+            // makes no check of its own. An unreadable file is not a missing one: leave the load
+            // barrier up (no finishPersistedLoad), so no checkpoint replaces the file, and run the
+            // whole load again once the files open.
+            guard self.protectedFilesReadable() else {
+                DispatchQueue.main.async {
+                    self.protectedFilesLoaded = false
+                    self.scheduleProtectedLoadRetry()
+                }
+                return
+            }
+            #endif
             guard let url = self.persistURL, let data = try? Data(contentsOf: url) else {
                 // No file (a fresh install), or a read that failed outright (a decode failure is
                 // the arm below): nothing will land, so the store is all there is and checkpoints
