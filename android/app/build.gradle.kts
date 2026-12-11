@@ -41,9 +41,9 @@ android {
         // 37 as 2.2.4 (tag android-v2.2.4), 38 as 2.2.5 (tag android-v2.2.5), 39 as 2.2.6 (tag
         // android-v2.2.6), 40 as 2.2.7 (tag android-v2.2.7), 41 as 2.2.8 (tag
         // android-v2.2.8), 42 as 2.2.9 (tag android-v2.2.9), 43 as 2.2.10 (tag
-        // android-v2.2.10), so 2.2.11 takes 44.
-        versionCode = 44
-        versionName = "2.2.11"
+        // android-v2.2.10), 44 as 2.2.11 (tag android-v2.2.11), so 2.3.0 takes 45.
+        versionCode = 45
+        versionName = "2.3.0"
     }
 
     signingConfigs {
