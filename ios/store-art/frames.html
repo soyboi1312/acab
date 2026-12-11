@@ -1,7 +1,8 @@
 <!doctype html>
 <meta charset="utf-8">
-<!-- Beacons store screenshots: one frame per ?shot=<name>&target=<iphone|play|duo>, a headline and
-     a line over the real screen. render.sh renders shots/ (iphone), shots/play/ and shots/duo/;
+<!-- Beacons store screenshots: one frame per ?shot=<name>&target=<iphone|play|duo|mac>, a headline
+     and a line over the real screen. render.sh renders shots/ (iphone), shots/play/, shots/duo/
+     and shots/mac/;
      captions and per-target sizes live below. -->
 <style>
 @font-face { font-family: "Space Grotesk"; font-weight: 700; src: url(../Beacons/Resources/Fonts/SpaceGrotesk-Bold.ttf); }
@@ -26,10 +27,12 @@ p { margin: 34px auto 0; max-width: var(--pMax); font: 400 var(--p)/1.34 -apple-
 // Frame size (each store's slot), where the screen sits, type sizes. render.sh repeats w and h.
 // iphone: App Store 6.9". play: Google Play phone, 9:16 (Play refuses over 2:1, so not the iPhone
 // frame). duo: App Store iPhone Duo, inner display landscape (2853x2007, the shot's own size).
+// mac: Mac App Store, 16:10 at its largest size (2880x1800), over a 1200x750 window capture.
 const TARGETS = {
   iphone: { w: 1320, h: 2868, copyTop: 140, h1: 108, p: 48, pMax: 1060, top: 700, shotW: 966,  radius: 130 },
   play:   { w: 1440, h: 2560, copyTop: 110, h1: 100, p: 44, pMax: 1160, top: 620, shotW: 860,  radius: 80 },
   duo:    { w: 2853, h: 2007, copyTop: 120, h1: 116, p: 52, pMax: 2000, top: 520, shotW: 2000, radius: 90 },
+  mac:    { w: 2880, h: 1800, copyTop: 100, h1: 100, p: 44, pMax: 2500, top: 420, shotW: 2080, radius: 30 },
 };
 // shot file name (no .png): [headline, line, true when the shot runs on sample data]
 const CAPTIONS = {
@@ -40,12 +43,14 @@ const CAPTIONS = {
   "5-lockscreen": ["Leave it in your pocket.", "Live Mode keeps the nearby count on your Lock Screen.", false],
   "6-beacon":     ["The beacon does the listening.", "A small receiver hears Bluetooth and Wi-Fi around you. It only listens: it never jams, spoofs or interferes.", true],
 };
+// A line that reads wrong on the Mac (no one carries it), in the app's own Mac wording.
+const MAC_LINES = { "2-map": "Every detection is pinned where your Mac heard it." };
 const q = new URLSearchParams(location.search);
 const shot = q.get("shot"), target = q.get("target") || "iphone";
 for (const [k, v] of Object.entries(TARGETS[target])) document.documentElement.style.setProperty(`--${k}`, `${v}px`);
 const [headline, line, sample] = CAPTIONS[shot];
 document.getElementById("h").textContent = headline;
-document.getElementById("s").textContent = line;
+document.getElementById("s").textContent = (target === "mac" && MAC_LINES[shot]) || line;
 document.getElementById("t").textContent = sample ? "sample data shown" : "";
 document.getElementById("i").src = target === "iphone" ? `shots/${shot}.png` : `shots/${target}/${shot}.png`;
 </script>

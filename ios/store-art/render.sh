@@ -6,6 +6,7 @@
 #                            aspect ratios differ by 0.07%)
 #   shots/play/<name>.png -> out/play/<name>.jpg  (1440x2560, Google Play phone screenshots)
 #   shots/duo/<name>.png  -> out/duo/<name>.jpg   (2853x2007, App Store iPhone Duo slot)
+#   shots/mac/<name>.png  -> out/mac/<name>.jpg   (2880x1800, Mac App Store, 16:10)
 #
 # iPhone shots: Debug build on the iPhone 17 Pro Max simulator (1320x2868), status bar set first with
 #   xcrun simctl status_bar <udid> override --time 9:41 --dataNetwork wifi --wifiBars 3 \
@@ -21,10 +22,23 @@
 # (clock 0941, full Wi-Fi, mobile hidden), launched with
 #   adb shell am start -n tech.soyboi.beacons/tech.acab.app.MainActivity --ez no_sample_banner true
 # then See How It Works > Skip, and saved with `adb exec-out screencap -p > shots/play/<name>.png`.
+# Mac shots: a capture-only Debug build for Mac Catalyst, unsigned under its own app ID so it keeps
+# its own settings (xcodebuild ... CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER=<capture id>).
+# With Location allowed, sample data moves its pins to the Mac's own position
+# (BLEManager.placeDemoDetections), so that build seeds with placeDemoDetections(around: nil) and
+# skips startLocationIfNeeded() in seedDemoData: the pins stay on the San Francisco sample streets,
+# as in the phone shots. A 1200x750 window (two columns, text large enough at 2880 wide):
+#   defaults write <capture id> "NSWindow Frame MainSceneWindow" "156 99 1200 750 0 0 1512 948"
+#   defaults write <capture id> mac.firstWindowSized -bool true
+# launched in front (an inactive window draws grey traffic lights) with
+#   open -n Beacons.app --args -ApplePersistenceIgnoreState YES -demo -demoStream -noSampleBanner -bluetoothIdle -tab <n>
+# and saved with `screencapture -x -o -l <window id> shots/mac/<name>.png` while still in front.
+# 3-detail is the Log with FlockSafety selected. Delete the capture ID's defaults, saved state and
+# ~/Library/Preferences/group.tech.beacons.app.plist afterwards.
 set -e
 cd "$(dirname "$0")"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-rm -rf out && mkdir -p out/6.9in out/6.3in out/play out/duo
+rm -rf out && mkdir -p out/6.9in out/6.3in out/play out/duo out/mac
 
 # frame <target> <width> <height> <name>: renders out/<name>.png
 frame() {
@@ -42,8 +56,8 @@ for f in shots/*.png; do
   rm "out/$name.png"
   echo "out/6.9in/$name.jpg out/6.3in/$name.jpg"
 done
-for target in play duo; do
-  case $target in play) size="1440 2560" ;; duo) size="2853 2007" ;; esac
+for target in play duo mac; do
+  case $target in play) size="1440 2560" ;; duo) size="2853 2007" ;; mac) size="2880 1800" ;; esac
   for f in shots/$target/*.png; do
     [ -e "$f" ] || continue
     name=$(basename "$f" .png)
