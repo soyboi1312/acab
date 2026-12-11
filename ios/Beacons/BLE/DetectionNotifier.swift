@@ -45,6 +45,11 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
     private var lastNotifiedByMac: [String: Date] = [:]
     private var lastNotifiedAt: Date = .distantPast
     private(set) var authorized = false
+    #if targetEnvironment(macCatalyst)
+    /// Called on main when the app's own prompt is answered with Allow (BLEManager re-sends the
+    /// Dock badge then).
+    var macOnAllowed: (() -> Void)?
+    #endif
     private var authRequested = false
 
     /// Cached because the detection path consults it per record. It used to be recomputed from 8
@@ -151,7 +156,14 @@ final class DetectionNotifier: NSObject, UNUserNotificationCenterDelegate {
         authRequested = true
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) {
             [weak self] granted, _ in
+            #if targetEnvironment(macCatalyst)
+            DispatchQueue.main.async {
+                self?.authorized = granted
+                if granted { self?.macOnAllowed?() }
+            }
+            #else
             DispatchQueue.main.async { self?.authorized = granted }
+            #endif
         }
     }
 

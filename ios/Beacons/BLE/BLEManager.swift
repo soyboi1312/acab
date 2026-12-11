@@ -6,6 +6,9 @@ import UIKit
 import ActivityKit
 import WidgetKit
 import Security
+#if targetEnvironment(macCatalyst)
+import UserNotifications
+#endif
 
 /// A board we spotted while scanning.
 ///
@@ -2455,6 +2458,15 @@ final class BLEManager: NSObject, ObservableObject {
     var combinedCtx: CombinedUpdateContext?
     /// Drives the elapsed clock and polls the two sub-engines while the combined flow runs.
     var combinedTimer: Timer?
+    #if targetEnvironment(macCatalyst)
+    /// Holds this Mac awake while any of the three update states runs (set up in init).
+    private var macUpdateAwake: AnyCancellable?
+    /// The number last put on the Dock (macUpdateDockBadge). Nil until init sends one, which
+    /// replaces whatever a run that never reached willTerminate left there.
+    private var macDockBadgeSent: Int?
+    /// The store revision the last enqueued log write holds (persistDetections), for the quit.
+    private var macEnqueuedRevision: UInt64?
+    #endif
 
     // Detections keyed by Detection.id (type:mac), plus arrival time so the feed
     // can sort most-recent-first.
@@ -2864,6 +2876,9 @@ final class BLEManager: NSObject, ObservableObject {
         // adoptExisting() reconcile are the backstops there. endBlocking waits for ActivityKit
         // to take the dismissal before we return, since the process is about to die.
         observe(UIApplication.willTerminateNotification) { [weak self] _ in
+            #if targetEnvironment(macCatalyst)
+            self?.macBeforeQuit()
+            #endif
             self?.liveActivity.endBlocking()
             // The link dies with the process; leave the home widget honest rather than frozen
             // on "connected". (Best-effort, same caveat as endBlocking: a suspended app may
@@ -2982,6 +2997,39 @@ final class BLEManager: NSObject, ObservableObject {
         @unknown default:
             connectionState = .unknown
         }
+        #if targetEnvironment(macCatalyst)
+        // A Mac that idles to sleep drops the link mid-update. While any update runs, hold off
+        // idle sleep of the Mac and its display, and App Nap while the window is hidden or
+        // minimized. Closing the lid still sleeps it: the update card says to keep the lid open.
+        // @Published sends before the property changes, so read the values handed in.
+        var activity: NSObjectProtocol?
+        macUpdateAwake = Publishers.CombineLatest3($otaState, $nrfDfuState, $combinedState)
+            .map { (ota: OTAState, nrf: NrfDfuState, combined: CombinedUpdatePhase) in
+                ota.isRunning || nrf.isRunning || combined.isRunning
+            }
+            .removeDuplicates()
+            .sink { (running: Bool) in
+                if running, activity == nil {
+                    activity = ProcessInfo.processInfo.beginActivity(
+                        options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Beacon firmware update")
+                } else if !running, let held = activity {
+                    ProcessInfo.processInfo.endActivity(held)
+                    activity = nil
+                }
+            }
+        macUpdateDockBadge()
+        // Sent again once notifications may have been allowed: on each activation (System
+        // Settings) and when the app's own prompt is allowed. The memo would otherwise hold back
+        // a number sent while they were not.
+        observe(UIApplication.didBecomeActiveNotification) { [weak self] (_: Notification) in
+            self?.macDockBadgeSent = nil
+            self?.macUpdateDockBadge()
+        }
+        notifier.macOnAllowed = { [weak self] in
+            self?.macDockBadgeSent = nil
+            self?.macUpdateDockBadge()
+        }
+        #endif
     }
 
     /// Register a block observer on the default center and KEEP its token, so deinit can retire it.
@@ -3518,6 +3566,9 @@ final class BLEManager: NSObject, ObservableObject {
         publishedActiveIgnoredMacs = activeIgnoredMacSet
         liveCounts = (0, 0, 0, 0, 0, 0)
         lastLiveKind = ""; lastLiveSeen = Date()
+        #if targetEnvironment(macCatalyst)
+        macUpdateDockBadge()   // nothing publishes after a Clear until a row arrives
+        #endif
     }
 
     /// The user-confirmed "Clear log". A sample clear drops only the synthetic in-memory rows;
@@ -4684,6 +4735,9 @@ final class BLEManager: NSObject, ObservableObject {
         // live-axis watermark. Mirrors Android's approxWatermark.
         let maxUnknownSeq = histBasis.values.filter { $0.basis == .unknown }.map(\.seq).max() ?? 0
         if maxUnknownSeq > approxSeenSeq { approxSeenSeq = maxUnknownSeq }
+        #if targetEnvironment(macCatalyst)
+        macUpdateDockBadge()   // nothing publishes for a watermark move
+        #endif
         guard seenWatermarkWritesAllowed(isDemoMode: demoMode) else { return }
         defaults.set(mark.timeIntervalSince1970, forKey: watermarkKey)
         defaults.set(Int(approxSeenSeq), forKey: approxSeenSeqKey)
@@ -5075,6 +5129,9 @@ final class BLEManager: NSObject, ObservableObject {
             activeProjectionIncludes($0, watched: watchedMacSet, activeIgnored: muted)
         }
         writeWidgetSummary()   // mirror today's count + last detection to the home widget (reload throttled)
+        #if targetEnvironment(macCatalyst)
+        macUpdateDockBadge()
+        #endif
         // liveCounts has one reader, liveState(), and only Live Mode reads it. Every path that
         // turns Live Mode on recomputes first (beginDriveModeIfReady and the adopt arms), and the
         // 5 s liveNearbyTimer keeps it current while it runs, so a second store walk per publish
@@ -6786,6 +6843,9 @@ final class BLEManager: NSObject, ObservableObject {
         // scroll and the radar. `rows` is a value type, so handing it to the async closure is safe.
         let rows = store.values.map { checkpointRow(for: $0) }
         persistWritesInFlight += 1
+        #if targetEnvironment(macCatalyst)
+        macEnqueuedRevision = revision
+        #endif
         // .completeFileProtectionUnlessOpen: the detections file (MACs + phone GPS + timestamps)
         // still can't be read on a seized locked phone, but .atomic creates a fresh temp file per
         // write, so a checkpoint that lands while the phone is locked (pocketed mid-drive, which is
@@ -6899,6 +6959,47 @@ final class BLEManager: NSObject, ObservableObject {
         UIApplication.shared.endBackgroundTask(checkpointBackgroundTask)
         checkpointBackgroundTask = .invalid
     }
+    #if targetEnvironment(macCatalyst)
+
+    /// The Dock badge: the rows the Log counts as new (its "new · N" with no filter). None in
+    /// sample data, and none while no seen watermark exists yet (a new install): every row then
+    /// reads as new, and the Log's first ordinary open marks them all seen (seedSeenWatermarkOnce).
+    /// A View New visit before that shows them as new while the badge stays 0, until the Log is
+    /// left. Sent only on a change, as publishDetections runs about 3 times a second. Without
+    /// notification permission the Dock shows nothing; no prompt is added for it.
+    private func macUpdateDockBadge() {
+        let count = demoMode || seenWatermark == nil
+            ? 0 : logDetections.reduce(0) { (n: Int, d: Detection) in isUnseen(d) ? n + 1 : n }
+        guard count != macDockBadgeSent else { return }
+        macDockBadgeSent = count
+        UNUserNotificationCenter.current().setBadgeCount(count, withCompletionHandler: nil)
+    }
+
+    /// The Mac quits as soon as willTerminate returns, 13-27 ms after didEnterBackground started
+    /// the checkpoint (macOS 27.2, measured 2026-12-09), and the background task does not hold
+    /// it open. So wait, capped, for that write to land, then take the number off the Dock.
+    /// Never wait for a completion that hops to main: this blocks main.
+    private func macBeforeQuit() {
+        // Write what the last write does not hold: rows since its snapshot, taken at the hide for
+        // a quit while hidden or minimized, or in didEnterBackground a moment ago. Also retries a
+        // write that failed. Does nothing when the file already holds this store, in sample data,
+        // or while a load or a Clear is pending.
+        if persistWritesInFlight == 0 || storeRevision != macEnqueuedRevision { checkpointLive() }
+        let waited = Date()
+        if persistWritesInFlight > 0 {
+            let landed = DispatchSemaphore(value: 0)
+            // The queue is serial, so this runs once the write is done. The higher QoS lifts the
+            // utility queue meanwhile.
+            persistQueue.async(qos: .userInitiated, flags: .enforceQoS) { landed.signal() }
+            _ = landed.wait(timeout: .now() + 5)
+            BLETrace.log("quit waited \(Int(Date().timeIntervalSince(waited) * 1000)) ms for the log")
+        }
+        macDockBadgeSent = 0
+        let cleared = DispatchSemaphore(value: 0)
+        UNUserNotificationCenter.current().setBadgeCount(0) { (_: Error?) in cleared.signal() }
+        _ = cleared.wait(timeout: .now() + 0.5)
+    }
+    #endif
 
     /// Checkpoint the live session now. Safe to call from the teardown paths: the empty-store
     /// and demo guards in persistDetections() keep it from destroying anything. `completion` is

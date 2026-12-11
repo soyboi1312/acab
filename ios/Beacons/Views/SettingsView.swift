@@ -2266,7 +2266,7 @@ struct DeviceView: View {
             }
             combinedUpdateButton(title: "Update")
             #if targetEnvironment(macCatalyst)
-            Text("Installs over Bluetooth and usually takes about 2-3 minutes. The board restarts on its own partway through. Keep this Mac next to the beacon with the app open until it finishes.")
+            Text("Installs over Bluetooth and usually takes about 2-3 minutes. The board restarts on its own partway through. Keep this Mac next to the beacon with the app open until it finishes, and keep a laptop's lid open.")
                 .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
                 .fixedSize(horizontal: false, vertical: true)
             #else
@@ -2326,7 +2326,7 @@ struct DeviceView: View {
             }
             if ble.combinedState.isRunning {
                 #if targetEnvironment(macCatalyst)
-                Text("Keep this Mac next to the beacon with the app open. Don't lock it or leave this screen.")
+                Text("Keep this Mac next to the beacon with the app open, and keep a laptop's lid open. Don't lock it or leave this screen.")
                     .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
                     .fixedSize(horizontal: false, vertical: true)
                 #else

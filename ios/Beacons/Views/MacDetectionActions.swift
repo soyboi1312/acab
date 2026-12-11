@@ -12,15 +12,27 @@ import UniformTypeIdentifiers
 /// date (27.2, 2026-12-09), so the Mac empties the pasteboard itself, unless something else has
 /// been copied since.
 func macCopyPrivately(_ text: String) {
+    _ = macClearPrivateCopyAtQuit
     let board = UIPasteboard.general
     board.setItems([[UTType.utf8PlainText.identifier: text]], options: [.localOnly: true])
     let mine = board.changeCount
-    // ponytail: the timer ends with the app, so text copied in the last 60 s before a quit stays
-    // on the pasteboard. Clear at quit too if that matters.
+    macPrivateCopy = mine
     DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
         if board.changeCount == mine { board.items = [] }
     }
 }
+
+/// The pasteboard's change count right after this app's last private copy.
+private var macPrivateCopy: Int?
+/// Set up by the first private copy. The 60 s timer ends with the app, so a quit (closing the
+/// window is one) empties the pasteboard too, by the timer's rule.
+private let macClearPrivateCopyAtQuit: Void = {
+    _ = NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification,
+                                               object: nil, queue: .main) { (_: Notification) in
+        let board = UIPasteboard.general
+        if board.changeCount == macPrivateCopy { board.items = [] }
+    }
+}()
 
 extension BLEManager {
     /// Rows as CSV text for the pasteboard, with no place in it: where this Mac was, where an

@@ -289,7 +289,11 @@ struct DetectionsView: View {
     // The tools menu's Offline only filter: independent of the segment, shown as a chip while on.
     @State private var offlineOnly = false
     @State private var searchText = ""
+    #if targetEnvironment(macCatalyst)
+    @State private var sortOrder: DetectionLogSort   // the Log tab's last one (init)
+    #else
     @State private var sortOrder: DetectionLogSort = .newest
+    #endif
     // The seeded NEW visit, or nil. A NEW deep link starts one (the acabOpenLogNew arm, or
     // onAppear's flag branch on a cold tab) and records the seen watermark as it stood then.
     // While that record still equals ble.seenWatermark, masterList's onAppear skips the
@@ -327,6 +331,8 @@ struct DetectionsView: View {
         self.findToken = findToken
         self.exportToken = exportToken
         self.gpxToken = gpxToken
+        // Both Logs start at the Log tab's saved sort, written as it changes; only the tab's is kept.
+        _sortOrder = State(initialValue: MacRestore.sort)
     }
     /// What the list itself has selected: at most the one row just clicked or just reached with
     /// an arrow key (macCursorMoved). `selection` below is what the user has selected, which
@@ -1287,6 +1293,12 @@ struct DetectionsView: View {
         .modifier(MacLogMenuPublisher(state: macMenuState(snap)))
         .onReceive(NotificationCenter.default.publisher(for: MacMenu.notification)) { (note: Notification) in
             macMenu(note.object as? MacMenuCommand, snap)
+        }
+        .onChange(of: sortOrder) { (_: DetectionLogSort, now: DetectionLogSort) in
+            // The Log tab's, for the next launch. Not the saved-log sheet's (escapeClaims).
+            if escapeClaims == nil, MacRestore.applies {
+                UserDefaults.standard.set(now.rawValue, forKey: MacRestore.sortKey)
+            }
         }
         .onChange(of: findToken, initial: true) { (_: Int, token: Int) in
             guard DeviceView.shouldHandleOpenToken(token, handledWatermark: handledFindToken) else { return }

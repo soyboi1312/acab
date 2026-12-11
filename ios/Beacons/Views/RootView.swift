@@ -659,6 +659,27 @@ private struct LinkRecoveryBannerView: View {
 /// "arrived since you last looked". In sample data, no: the seed's baseline (the rows it flags new)
 /// stays until the user taps Mark Seen. TWIN: Android MainScreen's Tab.LOG `openedInDemo` gate.
 func logTabLeaveMarksSeen(isDemoMode: Bool) -> Bool { !isDemoMode }
+#if targetEnvironment(macCatalyst)
+
+/// What the Mac keeps from one launch to the next: the shown tab (MainTabView) and the Log tab's
+/// sort (DetectionsView). Neither read nor written by a DEBUG run that sets its own start (-tab N,
+/// -demo), so test runs leave a user's values alone.
+enum MacRestore {
+    static let tabKey = "mac.lastTab", sortKey = "mac.logSort"
+    static let applies: Bool = {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        return !args.contains("-tab") && !args.contains("-demo")
+        #else
+        return true
+        #endif
+    }()
+    static var sort: DetectionLogSort {
+        guard applies, let raw = UserDefaults.standard.string(forKey: sortKey) else { return .newest }
+        return DetectionLogSort(rawValue: raw) ?? .newest
+    }
+}
+#endif
 
 /// Four-tab shell (Status, Map, Log, Beacon) on the system tab bar; selected colour from .tint.
 struct MainTabView: View {
@@ -687,8 +708,21 @@ struct MainTabView: View {
 
     init(shown: Bool = true) {
         self.shown = shown
+        #if targetEnvironment(macCatalyst)
+        _tab = State(initialValue: Self.launchTab ?? Self.macSavedTab ?? 0)
+        #else
         _tab = State(initialValue: Self.launchTab ?? 0)
+        #endif
     }
+    #if targetEnvironment(macCatalyst)
+
+    /// The tab shown when the Mac app last ran, read once per process like launchTab.
+    private static let macSavedTab: Int? = {
+        guard MacRestore.applies, let saved = UserDefaults.standard.object(forKey: MacRestore.tabKey) as? Int,
+              tabTags.contains(saved) else { return nil }
+        return saved
+    }()
+    #endif
 
     /// DEBUG `-tab N` launch argument, parsed once per process: this init runs on every RootView
     /// body pass (~3 Hz while detections flow) because connectedContent constructs MainTabView() inline.
@@ -795,8 +829,11 @@ struct MainTabView: View {
             if command == .refresh { refreshToken += 1 }
             tab = t
         }
-        // For View's checkmark on the shown tab, and its Map items.
-        .onChange(of: tab, initial: true) { (_: Int, shown: Int) in MacMenu.tab = shown }
+        // For View's checkmark on the shown tab, and its Map items; and for the next launch.
+        .onChange(of: tab, initial: true) { (_: Int, shown: Int) in
+            MacMenu.tab = shown
+            if MacRestore.applies { UserDefaults.standard.set(shown, forKey: MacRestore.tabKey) }
+        }
         #endif
     }
 
