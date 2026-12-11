@@ -2088,7 +2088,8 @@ void acabBleUpdateStatus() {
     // which is the normal steady state and costs no MTU). Lets the app show a countdown during
     // setup instead of the user guessing how long they have.
     if (uint32_t rem = acabBlePairWindowRemainingMs()) doc["pairw"] = rem / 1000;
-    doc["up"]     = (uint32_t)(millis() / 1000);
+    // 64-bit timer: millis() is 32-bit and wraps at 49.7 days, which reset the apps' uptime.
+    doc["up"]     = (uint32_t)(esp_timer_get_time() / 1000000);
     doc["total"]  = acabScannerTotalDetections();
     doc["ble"]    = acabScannerBLEEnabled();
     doc["wifi"]   = acabScannerWiFiEnabled();

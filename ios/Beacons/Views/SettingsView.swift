@@ -1075,7 +1075,9 @@ struct DeviceView: View {
             return AnyView(DeferredView { deviceHero })
         case .uptime:
             return AnyView(statTile("Uptime",
-                                    hasCurrentBoardStatus ? (ble.status.map(uptimeText) ?? "-") : "-"))
+                                    hasCurrentBoardStatus
+                                        ? (ble.status.map { Self.uptimeText(seconds: $0.uptime) } ?? "-")
+                                        : "-"))
         case .detections:
             // Detections is the PHONE-SIDE LOG count, including retained evidence hidden by
             // active mutes.
@@ -3162,9 +3164,11 @@ struct DeviceView: View {
         }
     }
 
-    /// Uptime tile value. TWIN: android uptimeText(seconds:), format "Xh Ym" / "Ym".
-    private func uptimeText(_ s: DeviceStatus) -> String {
-        let h = s.uptime / 3600, m = (s.uptime % 3600) / 60
+    /// Uptime tile value: "Xd Yh" from a day up, else "Xh Ym" / "Ym".
+    /// TWIN: android uptimeText(seconds:).
+    static func uptimeText(seconds s: Int) -> String {
+        let d = s / 86400, h = (s % 86400) / 3600, m = (s % 3600) / 60
+        if d > 0 { return "\(d)d \(h)h" }
         return h > 0 ? "\(h)h \(m)m" : "\(m)m"
     }
 
