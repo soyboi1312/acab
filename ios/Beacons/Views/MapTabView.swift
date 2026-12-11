@@ -2992,7 +2992,11 @@ struct MapTabView: View {
     /// so each button carries the large content viewer (the bar-button pattern).
     private func mapControlFace(_ systemName: String) -> some View {
         Image(systemName: systemName)
+            #if targetEnvironment(macCatalyst)
+            .font(.system(size: 13, weight: .semibold))   // the Mac's 30pt face takes the Mac body size
+            #else
             .font(.system(size: 17, weight: .semibold))
+            #endif
             .foregroundStyle(ACABTheme.tint)
             .frame(width: mapControlSize, height: mapControlSize)
             .mapControlSurface(Circle())
@@ -3511,6 +3515,10 @@ struct MapTabView: View {
         ProgressView().controlSize(.mini)
             .frame(width: 16, height: 16)
             .background(ACABTheme.mapInfoBackground, in: Circle())
+            #if targetEnvironment(macCatalyst)
+            // On the Mac's 30pt face a 12pt disc clears the glyph. Scaled whole, so the spinner shrinks with it.
+            .scaleEffect(0.75, anchor: .topTrailing)
+            #endif
             .accessibilityHidden(true)
     }
 
@@ -3644,7 +3652,12 @@ struct MapTabView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("close map legend")
+        #if targetEnvironment(macCatalyst)
+        // The Mac's 30pt target beside a 13pt headline: 6pt keeps the glyph on the headline's line.
+        .padding(.top, -6).padding(.trailing, -6)
+        #else
         .padding(.top, -10).padding(.trailing, -10)
+        #endif
     }
 
     /// The accessibility-size scroll content of the card, under the header row: the qualifier

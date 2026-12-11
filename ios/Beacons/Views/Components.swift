@@ -229,7 +229,12 @@ struct ACABWordmark: View {
             // so the higher-contrast weight step has nowhere to go and is not applied.
             // TWIN: android AcabApp.kt ConnectHero, the same face on the same "beacons".
             Text("beacons")
+                #if targetEnvironment(macCatalyst)
+                // Mac mode's largeTitle is 26, not 34, and nothing scales the 46 down to it.
+                .font(Font.custom("SpaceGrotesk-Bold", size: 35, relativeTo: .largeTitle))
+                #else
                 .font(Font.custom("SpaceGrotesk-Bold", size: 46, relativeTo: .largeTitle))
+                #endif
                 .foregroundStyle(ACABTheme.text)
                 // One line that shrinks to fit instead of truncating: the wordmark is the brand,
                 // and "Beac..." is worse than smaller type.

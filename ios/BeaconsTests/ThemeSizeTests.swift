@@ -12,5 +12,14 @@ final class ThemeSizeTests: XCTestCase {
         XCTAssertEqual(mapControlSize, 44)
         XCTAssertEqual(ACABTheme.defaultSize(.body), 17)
         XCTAssertEqual(ACABTheme.defaultSize(.caption), 12)
+        XCTAssertEqual(ACABTheme.defaultSize(.largeTitle), 34)
+        XCTAssertEqual(ACABTheme.defaultSize(.title), 28)
+        XCTAssertEqual(ACABTheme.defaultSize(.title2), 22)
+        XCTAssertEqual(ACABTheme.defaultSize(.title3), 20)
+        XCTAssertEqual(ACABTheme.defaultSize(.headline), 17)
+        XCTAssertEqual(ACABTheme.defaultSize(.callout), 16)
+        XCTAssertEqual(ACABTheme.defaultSize(.subheadline), 15)
+        XCTAssertEqual(ACABTheme.defaultSize(.footnote), 13)
+        XCTAssertEqual(ACABTheme.defaultSize(.caption2), 11)
     }
 }

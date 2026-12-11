@@ -596,9 +596,16 @@ struct ConnectView: View {
             .font(ACABTheme.font(.body, weight: .semibold))
             .foregroundStyle(ACABTheme.onAccent)
             .multilineTextAlignment(.center)
+            #if targetEnvironment(macCatalyst)
+            // A Mac button hugs its label; the full-width bar is the iPhone's shape.
+            .padding(.vertical, 8)
+            .padding(.horizontal, 24)
+            .frame(minWidth: 220, minHeight: 36)
+            #else
             .padding(.vertical, 14)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: 50)
+            #endif
             .background(ACABTheme.tint,
                         in: RoundedRectangle(cornerRadius: ACABTheme.radius, style: .continuous))
     }
@@ -916,9 +923,16 @@ struct ConnectView: View {
                 .font(ACABTheme.font(.body, weight: .semibold))
                 .foregroundStyle(ACABTheme.tint)
                 .multilineTextAlignment(.center)
+                #if targetEnvironment(macCatalyst)
+                // The primary button's Mac geometry too (primaryLabel).
+                .padding(.vertical, 8)
+                .padding(.horizontal, 24)
+                .frame(minWidth: 220, minHeight: 36)
+                #else
                 .padding(.vertical, 14)
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: 50)
+                #endif
                 .background(ACABTheme.bg2,
                             in: RoundedRectangle(cornerRadius: ACABTheme.radius, style: .continuous))
         }

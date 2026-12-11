@@ -42,7 +42,9 @@ the Info.plist keys `project.yml` sets. XcodeGen is the supported path.
 ## On the Mac
 
 The same target builds for Mac Catalyst: pick **My Mac (Mac Catalyst)** as the run
-destination. It scans, pairs and connects like the phone app. The widget, Live Activities and
+destination. It runs in the Mac idiom (device family 6: real Mac controls at full size, with
+the Mac's own sizes in the Mac fences of `Beacons/Views/Theme.swift`) and needs macOS 27.2 or
+later. It scans, pairs and connects like the phone app. The widget, Live Activities and
 Live Mode stay iPhone-only (the Mac keeps Live Mode's "hide details" switch, on its
 Notifications screen), and the Mac build signs with `Beacons/Beacons-Mac.entitlements`
 (sandbox, Bluetooth, network, location, user-picked files, and a keychain access group, which

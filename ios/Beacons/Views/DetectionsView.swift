@@ -1566,6 +1566,11 @@ struct LogToolsMenu: View {
     let clear: () -> Void
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        // Mac mode draws the UIButton as a pull-down button with its own border and arrow, wider
+        // than it is tall. It takes its own size, with no circle of ours behind it.
+        LogToolsMenuButton(menu: self).fixedSize()
+        #else
         // The bar's standard 44 pt item. On iOS 26 the circle is this view's own glass, with the
         // bar's shared glass turned off (the Log's tabHeader call): the bar pads custom content
         // with glass that takes no taps, so a tap near the rim lit the glass and opened nothing.
@@ -1576,6 +1581,7 @@ struct LogToolsMenu: View {
         } else {
             button
         }
+        #endif
     }
 
     /// The menu's items, built from this value when the menu opens. Each group is one section

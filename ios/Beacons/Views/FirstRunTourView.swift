@@ -93,8 +93,15 @@ struct FirstRunTourView: View {
                     .font(ACABTheme.font(.body, weight: .semibold))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(ACABTheme.bg)
+                    #if targetEnvironment(macCatalyst)
+                    // A Mac button hugs its label. 190 holds the longer title, so the button
+                    // keeps one width from Next to Explore Sample Data.
+                    .padding(.horizontal, 24)
+                    .frame(minWidth: 190, minHeight: 32)
+                    #else
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
+                    #endif
                     .background(ACABTheme.tint, in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
             }
             .buttonStyle(.plain)

@@ -223,8 +223,15 @@ enum ACABTheme {
     // and these numbers are not read. They serve the hand-built cells of ScrollView screens.
     static let radius:   CGFloat = 12   // grouped cell
     static let radiusSm: CGFloat = 10   // hand-built inputs and the search field
+    #if targetEnvironment(macCatalyst)
+    // Mac mode draws at full size (project.yml, TARGETED_DEVICE_FAMILY), where the iPhone's
+    // finger-sized numbers come out a third too big for a pointer.
+    static let pad:      CGFloat = 12
+    static let hit:      CGFloat = 30
+    #else
     static let pad:      CGFloat = 16   // cell interior AND page gutter
     static let hit:      CGFloat = 44   // least height (and width) of anything tapped: the HIG minimum
+    #endif
 
     // MARK: Type
     // System text styles (Dynamic Type) through ONE helper, `font(_:weight:design:tabular:)`;
@@ -303,6 +310,25 @@ extension ACABTheme {
 
     /// The system text styles' default (Large content size) point sizes.
     static func defaultSize(_ style: Font.TextStyle) -> CGFloat {
+        #if targetEnvironment(macCatalyst)
+        // Mac mode has its own, smaller text styles (body is 13) and no text-size setting. With
+        // the iPhone's sizes here the mono text came out a third larger than the system text
+        // beside it.
+        switch style {
+        case .largeTitle:  return 26
+        case .title:       return 22
+        case .title2:      return 17
+        case .title3:      return 15
+        case .headline:    return 13
+        case .body:        return 13
+        case .callout:     return 12
+        case .subheadline: return 11
+        case .footnote:    return 10
+        case .caption:     return 10
+        case .caption2:    return 10
+        @unknown default:  return 13
+        }
+        #else
         switch style {
         case .largeTitle:  return 34
         case .title:       return 28
@@ -317,6 +343,7 @@ extension ACABTheme {
         case .caption2:    return 11
         @unknown default:  return 17
         }
+        #endif
     }
 
     private static func jetBrains(_ w: Font.Weight) -> String {
@@ -475,7 +502,11 @@ struct SectionHeader: View {
 
     var body: some View {
         Kicker(text, color: color)
+            #if targetEnvironment(macCatalyst)
+            .padding(.leading, ACABTheme.pad)   // the Mac's cell inset: a header starts where its cell's content does
+            #else
             .padding(.leading, 16)
+            #endif
             .padding(.bottom, 6)
             .accessibilityAddTraits(.isHeader)
     }

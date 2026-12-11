@@ -90,6 +90,8 @@ targets:
       path: Beacons/Resources/Info.plist
       properties:
         CFBundleDisplayName: "beacons"
+        # The Mac App Store files the app under Utilities. iOS does not read it.
+        LSApplicationCategoryType: public.app-category.utilities
         # Drive version/build from the MARKETING_VERSION / CURRENT_PROJECT_VERSION
         # build settings (XcodeGen otherwise bakes a literal 1.0/1 into the plist,
         # which then wins because GENERATE_INFOPLIST_FILE is NO).
@@ -160,6 +162,14 @@ targets:
         # #if targetEnvironment(macCatalyst).
         SUPPORTS_MACCATALYST: YES
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        # Mac mode (Xcode's "Optimize Interface for Mac"): family 6 is the Mac idiom, so the Mac
+        # draws real Mac controls at full size, not the iPad's at 77%. iPhone and iPad builds
+        # still write 1 and 2 into their Info.plist. The Mac's own sizes are the Mac fences in
+        # Views/Theme.swift.
+        TARGETED_DEVICE_FAMILY: "1,2,6"
+        # The Mac build needs macOS 27.2 or later: 27.2 is the only macOS it was tested on.
+        # iPhone and iPad keep options.deploymentTarget above.
+        "IPHONEOS_DEPLOYMENT_TARGET[sdk=macosx*]": "27.2"
         # The Mac build signs with its own, hand-written entitlements (committed, not generated):
         # sandbox, Bluetooth, network, location, user-picked files and a keychain access group
         # (the file says why), and no App Group, because the widget that reads the group does

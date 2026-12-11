@@ -583,7 +583,11 @@ struct DashboardView: View {
                         }
                     }
                 }
+                #if targetEnvironment(macCatalyst)
+                .padding(.horizontal, ACABTheme.pad)   // under SectionHeader, which starts at the Mac's cell inset
+                #else
                 .padding(.horizontal, 16)
+                #endif
                 .padding(.vertical, 10)
                 .frame(minHeight: 60)
                 .groupedCell(padding: 0)
@@ -664,7 +668,11 @@ struct DashboardView: View {
             .font(ACABTheme.font(.subheadline))
             .foregroundStyle(ACABTheme.dim)
             .fixedSize(horizontal: false, vertical: true)
+            #if targetEnvironment(macCatalyst)
+            .groupedCell(padding: ACABTheme.pad)   // the Status column's Mac inset, as the strongest cell
+            #else
             .groupedCell()
+            #endif
     }
 
     // MARK: Legend cell
@@ -693,7 +701,11 @@ struct DashboardView: View {
                     watchedRow(line)
                 }
             }
+            #if targetEnvironment(macCatalyst)
+            .padding(.horizontal, ACABTheme.pad)
+            #else
             .padding(.horizontal, 16)
+            #endif
             .groupedCell(padding: 0)
             VStack(alignment: .leading, spacing: 2) {
                 // Both lines come from the presentation, where Android's
@@ -707,7 +719,11 @@ struct DashboardView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Kicker(DashboardSnapshot.radarCaptionDetail)
             }
+            #if targetEnvironment(macCatalyst)
+            .padding(.horizontal, ACABTheme.pad)
+            #else
             .padding(.horizontal, 16)
+            #endif
         }
     }
 

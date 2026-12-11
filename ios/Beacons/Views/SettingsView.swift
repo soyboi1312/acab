@@ -905,7 +905,11 @@ struct DeviceView: View {
                         .textCase(nil)
                         .fixedSize(horizontal: false, vertical: true)
                         // The hand-built header's insets, as SectionHeader carries them.
+                        #if targetEnvironment(macCatalyst)
+                        .padding(.leading, hSize == .regular ? ACABTheme.pad : 0)
+                        #else
                         .padding(.leading, hSize == .regular ? 16 : 0)
+                        #endif
                         .padding(.bottom, hSize == .regular ? 6 : 0)
                 }
             }
@@ -1526,11 +1530,11 @@ struct DeviceView: View {
     /// "iPhone" or "iPad", by idiom, and "Mac" in the Mac Catalyst build. This screen splits into the board's settings and the
     /// settings of the device in your hand, so the segment and the column header name that
     /// device - and it said "THIS IPHONE" on an iPad, which shipped into the store screenshots.
-    /// The project targets device family "1,2", so iOS has only two answers. TWIN: android
+    /// iPhone and iPad builds carry device families 1 and 2, so iOS has only two answers. TWIN: android
     /// DeviceScreen.kt names THIS PHONE or THIS TABLET by smallestScreenWidthDp >= 600.
     private var thisDeviceName: String {
         #if targetEnvironment(macCatalyst)
-        return "Mac"   // Mac Catalyst reports the iPad idiom
+        return "Mac"   // the Mac idiom (device family 6) is neither phone nor pad
         #else
         return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
         #endif
@@ -2169,7 +2173,13 @@ struct DeviceView: View {
                 Text(title).font(ACABTheme.font(.body, weight: .semibold))
             }
             .foregroundStyle(ACABTheme.onAccent)
+            #if targetEnvironment(macCatalyst)
+            // A Mac button hugs its label. 200 holds the longest title (Finish Second Radio), so
+            // the card's buttons keep one width.
+            .padding(.horizontal, 20).frame(minWidth: 200, minHeight: 32)
+            #else
             .frame(maxWidth: .infinity).padding(.vertical, 13)
+            #endif
             .background(ACABTheme.tint, in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -2256,7 +2266,12 @@ struct DeviceView: View {
                                  action: @escaping () -> Void) -> some View {
         Button(role: role, action: action) {
             Text(title).font(ACABTheme.font(.body, weight: .semibold))
+                #if targetEnvironment(macCatalyst)
+                // The primary button's Mac geometry too (combinedUpdateButton).
+                .padding(.horizontal, 20).frame(minWidth: 200, minHeight: 32)
+                #else
                 .frame(maxWidth: .infinity).padding(.vertical, 11)
+                #endif
                 .foregroundStyle(tone)
                 .background(ACABTheme.bg3, in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
         }
@@ -3030,7 +3045,12 @@ struct DeviceView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 6).padding(.vertical, 4)
+                #if targetEnvironment(macCatalyst)
+                // The Mac's hit size less the 2pt track inset on each side.
+                .frame(maxWidth: .infinity, minHeight: ACABTheme.hit - 4, maxHeight: .infinity)
+                #else
                 .frame(maxWidth: .infinity, minHeight: 40, maxHeight: .infinity)
+                #endif
                 .background(active ? DeviceView.alertModeThumb : Color.clear, in: Capsule())
                 .contentShape(Rectangle())
         }
