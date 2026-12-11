@@ -1413,6 +1413,12 @@ struct MacSheetButtons: View {
     /// Nil in a sheet with one button: nobody sees the cancel button then, and it is there to
     /// hold Esc.
     var cancelTitle: String?
+    /// False while something inside the sheet has a use for Esc of its own (MacEscapeClaims).
+    var holdsEscape = true
+    /// False in a sheet that holds a text field: Return is then the field's.
+    /// ponytail: off for the whole sheet. Return on the button while no field has focus needs a
+    /// claim like MacEscapeClaims, and one try on screen of what Return does in a field.
+    var holdsReturn = true
     let cancel: () -> Void
     let defaultTitle: String
     let defaultAction: () -> Void
@@ -1422,16 +1428,78 @@ struct MacSheetButtons: View {
             Spacer(minLength: 0)
             Button(action: cancel) { macButtonFace(cancelTitle ?? defaultTitle, ink: ACABTheme.text, fill: ACABTheme.bg2) }
                 .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(holdsEscape ? .cancelAction : nil)
                 .opacity(cancelTitle == nil ? 0 : 1)
                 .allowsHitTesting(cancelTitle != nil)
                 .accessibilityHidden(cancelTitle == nil)
             Button(action: defaultAction) { macButtonFace(defaultTitle, ink: ACABTheme.onAccent, fill: ACABTheme.tint) }
                 .buttonStyle(.plain)
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(holdsReturn ? .defaultAction : nil)
         }
     }
 
+    /// The row's place at the foot of a sheet, with a line over it.
+    var footer: some View {
+        padding(.horizontal, 20).padding(.vertical, 12)
+            .background(ACABTheme.bg)
+            .overlay(alignment: .top) { Divider().overlay(ACABTheme.line) }
+    }
+}
+
+/// For a pushed page that asks before it is left (ContributeView hides the bar's own Back for
+/// that): while it is on screen with no sheet over it, View > Back and Command-[ are the page's
+/// own Back button, not a pop past its question (MacMenu.perform). While `holds` is true and
+/// the page is on the Beacon tab's stack, it is also MacMenu.guardedPage.
+struct MacOwnsBack: ViewModifier {
+    /// True while the page holds something its question protects.
+    let holds: Bool
+    let back: () -> Void
+    /// How many sheets were over the window when this page appeared; nil while it is off screen.
+    @State private var depth: Int?
+    /// What MacMenu.guardedPage points at. This page's state is its only owner. One slot is
+    /// enough: the Beacon tab's stack holds one such page at most.
+    @State private var token = MacGuardToken()
+    /// The same page on another tab's stack or in a sheet's Help is out of the Beacon menu's
+    /// reach, and takes no slot.
+    @Environment(\.macOnBeaconStack) private var onBeaconStack
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: holds && onBeaconStack, initial: true) { (_: Bool, now: Bool) in
+                if now { MacMenu.guardedPage = token } else if MacMenu.guardedPage === token { MacMenu.guardedPage = nil }
+            }
+            .onAppear {
+                guard depth == nil else { return }
+                let now = MacMenu.coverDepth
+                depth = now
+                MacMenu.backOwnerDepths.append(now)
+            }
+            .onDisappear {
+                guard let mine = depth else { return }
+                depth = nil
+                if let at = MacMenu.backOwnerDepths.firstIndex(of: mine) { MacMenu.backOwnerDepths.remove(at: at) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: MacMenu.notification)) { (note: Notification) in
+                if case .back? = note.object as? MacMenuCommand, let mine = depth, mine == MacMenu.coverDepth { back() }
+            }
+    }
+}
+
+final class MacGuardToken {}
+
+extension EnvironmentValues {
+    /// True for the pages of the Beacon tab's own stack (DeviceView sets it), whose path the
+    /// Beacon menu's items replace.
+    @Entry var macOnBeaconStack = false
+}
+
+extension View {
+    /// A Mac sheet's buttons under its content, bottom right, where they stay while the content
+    /// scrolls. For a sheet whose content is a navigation stack; one built as a column puts
+    /// `buttons.footer` last in it.
+    func macSheetButtonRow(_ buttons: MacSheetButtons) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) { buttons.footer }
+    }
 }
 
 /// The face of a Mac button the app draws itself (MacSheetButtons, the Log's several-rows pane).
@@ -1488,7 +1556,8 @@ struct MacSidebarBoardLine: View {
 struct MacEscapeClaims {
     /// MapTabView's details pane is open: Esc is its close button.
     var mapPane = false
-    /// DetectionsView's search field has focus: Esc clears the search.
+    /// DetectionsView's search field has focus, or rows are selected in its list: Esc clears
+    /// the search, or lets go of the rows.
     var logSearch = false
 }
 
@@ -1570,6 +1639,18 @@ extension View {
 }
 
 extension View {
+    /// A tooltip for a control that shows an icon and no words, on the Mac only. Plain `.help`
+    /// would also be the control's VoiceOver hint on iPhone and iPad. Put it before the control's
+    /// own accessibility modifiers, so a hint the control already has stays the one spoken.
+    @ViewBuilder
+    func macHelp(_ text: String) -> some View {
+        #if targetEnvironment(macCatalyst)
+        help(text)
+        #else
+        self
+        #endif
+    }
+
     /// Esc for a sheet's or pane's close button, on the Mac only, where a window's sheets close on
     /// Esc. iPhone and iPad keep their keyboard behaviour as it was.
     @ViewBuilder

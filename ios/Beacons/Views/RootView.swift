@@ -90,7 +90,15 @@ struct RootView: View {
     @State private var showSampleTour = false
     @State private var showSetupHelp = false
     #if targetEnvironment(macCatalyst)
-    @State private var showMenuHelp = false
+    /// Help as the menu bar opens it: at the top, or at the setup question. One value, so the
+    /// sheet is built from the item that opened it: a question kept in a second @State beside a
+    /// Bool was still nil when the sheet was built, and the sheet opened at the top (macOS 27.2,
+    /// 2026-12-10).
+    private enum MenuHelp: String, Identifiable {
+        case top, setup
+        var id: String { rawValue }
+    }
+    @State private var menuHelp: MenuHelp?
     @State private var showMacSettings = false
     #endif
     @State private var checklistWasPresented = false
@@ -149,9 +157,13 @@ struct RootView: View {
             helpSheet(scrollToId: "q-setup") { showSetupHelp = false }
         }
         #if targetEnvironment(macCatalyst)
-        // Help > Beacons Help and Settings… (LaunchDelegate.buildMenu), with or without the
-        // tabs. Not over another of this view's sheets.
-        .sheet(isPresented: $showMenuHelp) { helpSheet(scrollToId: nil) { showMenuHelp = false } }
+        // Help > Beacons Help, Help > Setup + Pairing Help and Settings…
+        // (LaunchDelegate.buildMenu), with or without the tabs. Not over another of this view's
+        // sheets. The menu's Help is its own sheet: closing the one above goes on with first-run
+        // setup (setupHelpDismissed), which a look at Help from the menu must not start.
+        .sheet(item: $menuHelp) { (which: MenuHelp) in
+            helpSheet(scrollToId: which == .setup ? "q-setup" : nil) { menuHelp = nil }
+        }
         // Handed its two objects, as the checklist sheet is handed its own: without that, this
         // sheet's DeviceView stopped on a missing BLEManager (macOS 27.2, 2026-12-10).
         .sheet(isPresented: $showMacSettings) {
@@ -160,9 +172,10 @@ struct RootView: View {
                 .environmentObject(FirmwareManifestStore.shared)
         }
         .onReceive(NotificationCenter.default.publisher(for: MacMenu.notification)) { (note: Notification) in
-            guard !showSampleTour, !showChecklist, !showSetupHelp, !showMenuHelp, !showMacSettings else { return }
+            guard !showSampleTour, !showChecklist, !showSetupHelp, menuHelp == nil, !showMacSettings else { return }
             switch note.object as? MacMenuCommand {
-            case .help?: showMenuHelp = true
+            case .help?: menuHelp = .top
+            case .setupHelp?: menuHelp = .setup
             case .settings?: showMacSettings = true
             default: break
             }
@@ -428,8 +441,9 @@ struct RootView: View {
         }
     }
 
-    /// Help in a sheet with a Close button: Setup + pairing help opens it at the setup question,
-    /// the Mac's Help menu at the top.
+    /// Help in a sheet, closed by Close in its bar on iPhone and iPad and by a Done row at its
+    /// foot on the Mac. Setup + pairing help opens it at the setup question (the connect screen's
+    /// link, and the Mac's Help > Setup + Pairing Help); the Mac's Help > Beacons Help at the top.
     private func helpSheet(scrollToId: String?, close: @escaping () -> Void) -> some View {
         NavigationStack {
             HelpView(
@@ -437,17 +451,38 @@ struct RootView: View {
                 canImproveDetection: improveDetectionAvailable(
                     isSessionReady: ble.sessionReady,
                     isDemoMode: ble.demoMode))
+                #if targetEnvironment(macCatalyst)
+                // The Mac's Done is a row under this page, bottom right, on Esc (not Return:
+                // Help has a search field). On this page and not on the stack, and it does
+                // nothing while a page pushed from Help covers this one: that page keeps its own
+                // way out (Improve detection asks before a capture is dropped).
+                .macSheetButtonRow(MacSheetButtons(holdsReturn: false, cancel: { macCloseHelp(close) },
+                                                   defaultTitle: "Done", defaultAction: { macCloseHelp(close) }))
+                #else
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Close", action: close)
                             .macCancelShortcut()
                     }
                 }
+                #endif
         }
+        #if targetEnvironment(macCatalyst)
+        // Handed in for Improve detection, which reads it, as the sheets above are handed theirs.
+        .environmentObject(ble)
+        #endif
         .preferredColorScheme(.dark)
         .macWindowSheet(maxWidth: 720)
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// Help's Done, and Esc. Only while Help's own page is in front: this sheet alone is over
+    /// the window, and no page is pushed in it (MacMenu.backStack is then this sheet's stack).
+    private func macCloseHelp(_ close: () -> Void) {
+        if MacMenu.coverDepth == 1, MacMenu.backStack == nil { close() }
+    }
+
+    #endif
     private func presentSampleTourIfNeeded() {
         guard shouldPresentSampleTour(isDemoMode: ble.demoMode,
                                       tourRequested: ble.demoTourRequested),
@@ -642,6 +677,7 @@ struct MainTabView: View {
     /// its Refresh Beacon Status goes to DeviceView as refreshToken below.
     @State private var findToken = 0
     @State private var exportToken = 0
+    @State private var gpxToken = 0
     #endif
     @State private var refreshToken = 0
     /// The four .tag values below. An app built with the iOS 27 SDK traps when a TabView selection
@@ -747,21 +783,26 @@ struct MainTabView: View {
             openBeaconFocus()
         }
         #if targetEnvironment(macCatalyst)
-        // The Mac menu bar (LaunchDelegate.buildMenu). The items that name a tab are disabled
-        // while the tabs are hidden (MacMenuCommand.scope).
+        // The Mac menu bar (LaunchDelegate.buildMenu): the items that name a tab.
         .onReceive(NotificationCenter.default.publisher(for: MacMenu.notification)) { (note: Notification) in
-            guard let command = note.object as? MacMenuCommand, let t = command.tab else { return }
+            // Not while the tabs are hidden: Find and the exports are then for the saved-log
+            // sheet's own Log, which takes them itself (DetectionsView.macMenu).
+            guard MacMenu.tabsShown, !MacMenu.covered,
+                  let command = note.object as? MacMenuCommand, let t = command.tab else { return }
             if command == .find { findToken += 1 }
             if command == .export { exportToken += 1 }
+            if command == .exportGPX { gpxToken += 1 }
             if command == .refresh { refreshToken += 1 }
             tab = t
         }
+        // For View's checkmark on the shown tab, and its Map items.
+        .onChange(of: tab, initial: true) { (_: Int, shown: Int) in MacMenu.tab = shown }
         #endif
     }
 
     private var logTab: some View {
         #if targetEnvironment(macCatalyst)
-        DetectionsView(findToken: findToken, exportToken: exportToken)
+        DetectionsView(findToken: findToken, exportToken: exportToken, gpxToken: gpxToken)
         #else
         DetectionsView()
         #endif
@@ -880,6 +921,7 @@ struct OfflineSyncBannerView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .macHelp("Dismiss")
         .accessibilityLabel("Dismiss")
     }
 

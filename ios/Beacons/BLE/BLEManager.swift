@@ -8919,3 +8919,21 @@ extension BLEManager: CLLocationManagerDelegate {
         if activeIgnoredMacSet != publishedActiveIgnoredMacs { publishDetections() }
     }
 }
+
+extension BLEManager {
+    /// Can a fresh status frame be asked of the board now? Never in sample data, which has no
+    /// board to ask. The Beacon page's refresh button and the Mac's menu bar both read it.
+    var canRefreshBoardStatus: Bool {
+        !demoMode && connectionState == .connected && sessionReady
+            && !isReconnecting && !combinedState.isRunning
+    }
+
+    /// Board writes require the authenticated config session and a current status baseline. Phone
+    /// preferences remain available while this is false, which is the practical value of splitting
+    /// the two groups instead of dimming the whole page during reconnect/update windows.
+    var hardwareControlsEnabled: Bool {
+        demoMode || (connectionState == .connected && sessionReady
+            && !isReconnecting && status != nil && !combinedState.isRunning
+            && status?.nrfUpdating != true)
+    }
+}

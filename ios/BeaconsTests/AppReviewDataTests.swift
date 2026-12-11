@@ -139,6 +139,18 @@ final class AppReviewDataTests: XCTestCase {
             [DetectionNotifier.alertIdentifier("aa:bb:cc:dd:ee:01")]).count, 1)
     }
 
+    // MARK: - Board gates
+
+    /// The two gates the Beacon page and the Mac's menu bar both read (BLEManager): with no board
+    /// and no sample data nothing can be refreshed and no board setting can be written. The
+    /// sample-data arm is not built here: seeding sample data writes to the widget's shared store
+    /// (see MapPinRulesTests).
+    func testBoardGatesAreClosedWithNoBoard() {
+        let ble = BLEManager(defaults: isolatedDefaults())
+        XCTAssertFalse(ble.canRefreshBoardStatus)
+        XCTAssertFalse(ble.hardwareControlsEnabled)
+    }
+
     // MARK: - Mute refusal reason
 
     /// The same three guards as ignoreDevice, in its order. A test manager has no location fix, so

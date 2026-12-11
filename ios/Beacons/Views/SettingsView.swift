@@ -693,10 +693,19 @@ struct DeviceView: View {
     var body: some View {
         NavigationStack(path: $path) { beaconDeepLinks }
             #if targetEnvironment(macCatalyst)
+            // For a pushed page that asks before it is left (MacOwnsBack).
+            .environment(\.macOnBeaconStack, true)
             // The Settings sheet draws its page in place of the tab (beaconRoot builds no rows
             // there). The hooks below stay on both. The page needs only the foreground refresh,
             // for its blocked-notifications warning.
             .macReplaced(macCloseSettings != nil) { macSettingsPage }
+            // The Beacon menu's two board switches and Check for Firmware Update…
+            // (LaunchDelegate.buildMenu): at the post while this page is loaded, and on appearing
+            // when the item is what loaded it.
+            .onReceive(NotificationCenter.default.publisher(for: MacMenu.notification)) { (_: Notification) in
+                macTakeMenuCommand()
+            }
+            .onAppear(perform: macTakeMenuCommand)
             #endif
             .onAppear(perform: sync)
             .onChange(of: ble.status) { (_: DeviceStatus?, _: DeviceStatus?) in sync() }
@@ -756,6 +765,56 @@ struct DeviceView: View {
         .macFittedSheet(width: 520)
         .background(ACABTheme.bg.ignoresSafeArea())
         .preferredColorScheme(.dark)
+    }
+
+    /// A Beacon menu item that this page does (MacMenu.pendingBeacon).
+    /// - Store Detections Offline, Desert Mode: opens the page that holds the switch and flips
+    ///   it with the switch's own four steps (offlineBufferCard, desertModeCard), so the switch
+    ///   holds the value until the board confirms and reports a board that does not.
+    /// - Check for Firmware Update…: opens the firmware card, which is the Firmware page, or the
+    ///   banner over the rows while an update is on offer (rows(for:)), and runs the check as
+    ///   that card's own button does (checkForUpdatesButton).
+    private func macTakeMenuCommand() {
+        guard let command = MacMenu.pendingBeacon, macCloseSettings == nil else { return }
+        MacMenu.pendingBeacon = nil
+        // Each of these opens another page of this tab. Not over a capture under way, whose
+        // page asks before it is left (MacMenu.allows greys the items; this is for a command
+        // parked before the capture began).
+        guard MacMenu.guardedPage == nil else { return }
+        segment = .board
+        // A switch starts from the board's last status. One that is still waiting on the board
+        // is left as it is, and only its page is shown: the menu's checkmark is the board's
+        // status, which that switch is ahead of.
+        sync()
+        if command == .desertToggle, hardwareControlsEnabled {
+            path = [.desert]
+            if !pending.contains(.desert) {
+                let on = !desertOn
+                desertOn = on; pending.insert(.desert)
+                awaitConfirmation(.desert); ble.setDesertMode(on)
+            }
+        }
+        if command == .bufferToggle, hardwareControlsEnabled {
+            path = [.desert]
+            if !pending.contains(.buffer) {
+                let on = !bufferOn
+                bufferOn = on; pending.insert(.buffer)
+                awaitConfirmation(.buffer); ble.setBufferingEnabled(on)
+            }
+        }
+        guard command == .firmwareCheck else { return }
+        path = updateExists ? [] : [.firmware]
+        if updateExists { firmwareBannerOpen = true }
+        guard !checkingForUpdate else { return }
+        Task {
+            checkingForUpdate = true
+            justChecked = false
+            await manifest.refreshNow()
+            checkingForUpdate = false
+            justChecked = true
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            justChecked = false
+        }
     }
 
     #endif
@@ -856,6 +915,7 @@ struct DeviceView: View {
             handledRefreshToken = token
             if canRefreshBoardStatus { refreshBoardStatus() }
         }
+        .macHelp("Refresh beacon status")
         .accessibilityLabel("Refresh device status")
         .accessibilityValue(refreshSpinning ? "Refreshing" : "")
         .accessibilityHint(canRefreshBoardStatus
@@ -1487,19 +1547,10 @@ struct DeviceView: View {
             && !ble.isReconnecting && ble.status != nil)
     }
 
-    private var canRefreshBoardStatus: Bool {
-        !ble.demoMode && ble.connectionState == .connected && ble.sessionReady
-            && !ble.isReconnecting && !ble.combinedState.isRunning
-    }
+    // The two gates below live on BLEManager, where the Mac's menu bar reads them too.
+    private var canRefreshBoardStatus: Bool { ble.canRefreshBoardStatus }
 
-    /// Board writes require the authenticated config session and a current status baseline. Phone
-    /// preferences remain available while this is false, which is the practical value of splitting
-    /// the two groups instead of dimming the whole page during reconnect/update windows.
-    private var hardwareControlsEnabled: Bool {
-        ble.demoMode || (ble.connectionState == .connected && ble.sessionReady
-            && !ble.isReconnecting && ble.status != nil && !ble.combinedState.isRunning
-            && ble.status?.nrfUpdating != true)
-    }
+    private var hardwareControlsEnabled: Bool { ble.hardwareControlsEnabled }
 
     private var firmwarePromotion: BeaconFirmwareBannerPresentation? {
         beaconFirmwareBannerPresentation(
@@ -3353,6 +3404,7 @@ struct DeviceView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .macHelp("Rename")
             .accessibilityLabel("Rename")
             Button { if muted { ble.unignore(mac) } else { ble.unwatch(mac) } } label: {
                 Text(muted ? "Unmute" : "Stop Watching").font(ACABTheme.font(.footnote, weight: .bold))

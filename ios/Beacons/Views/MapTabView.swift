@@ -2122,6 +2122,7 @@ struct MapTabView: View {
         if selected != nil || macCluster != nil {
             Button { selected = nil; macCluster = nil } label: { Image(systemName: "xmark") }
                 .macCancelShortcut()
+                .help(selected != nil ? "Close details" : "Close list")
                 .accessibilityLabel(selected != nil ? "close details" : "close list")
         }
         #else
@@ -2140,6 +2141,7 @@ struct MapTabView: View {
                 Image(systemName: "square.2.layers.3d")
             })
             Button(action: recenter) { Image(systemName: "location") }
+                .macHelp("Center on my location")
                 .accessibilityLabel("Center on my location")
         }
     }
@@ -3078,6 +3080,7 @@ struct MapTabView: View {
             mapControlFace("location")
         }
         .buttonStyle(.plain)
+        .macHelp("Center on my location")
         .accessibilityLabel("Center on my location")
         .accessibilityShowsLargeContentViewer()
     }
@@ -3126,6 +3129,7 @@ struct MapTabView: View {
     /// these words here once.
     private func mapOptionsSpoken(_ button: some View) -> some View {
         button
+            .macHelp("Map options")
             .accessibilityLabel("Map options")
             .accessibilityValue(alpr.enabled ? "known ALPR layer on" : "known ALPR layer off")
             .accessibilityHint("Opens display and reference layer options")
@@ -3605,6 +3609,7 @@ struct MapTabView: View {
     /// vertical-bar item (mapBarButtons).
     private func legendSpoken(_ button: some View) -> some View {
         button
+            .macHelp("Map legend")
             .accessibilityLabel("Map legend")
             .accessibilityValue(mapLegendAccessibilityValue(open: legendExpanded, downloading: alpr.downloading))
             .accessibilityHint(legendExpanded ? "Hides the map legend" : "Shows the map legend")
@@ -4141,6 +4146,7 @@ struct MapTabView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .macHelp("Dismiss")
             .accessibilityLabel("Dismiss")
         }
     }

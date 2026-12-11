@@ -983,6 +983,7 @@ struct DetectionDetailView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
+                .macHelp("What the RSSI graph means")
                 .accessibilityLabel("What the RSSI graph means")
             }
             HStack(alignment: .top, spacing: 8) {

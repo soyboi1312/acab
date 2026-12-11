@@ -150,6 +150,8 @@ final class MacInputModifiers: NSObject, UIGestureRecognizerDelegate {
     static let shiftDown = Notification.Name("MacInputModifiers.shiftDown")
     private var flags: UIKeyModifierFlags = []
     private var arrow = false
+    /// -1 for the Up arrow key, 1 for Down, 0 for anything else.
+    private var step = 0
     private var stamp: TimeInterval = 0
 
     func install(on window: UIWindow) {
@@ -165,6 +167,8 @@ final class MacInputModifiers: NSObject, UIGestureRecognizerDelegate {
         // carries its modifier keys the same way (macOS 27.2, measured 2026-12-10).
         flags = event.modifierFlags
         arrow = event.type != .touches
+        let keys = (event as? UIPressesEvent)?.allPresses.compactMap { $0.key?.keyCode } ?? []
+        step = keys.contains(.keyboardUpArrow) ? -1 : keys.contains(.keyboardDownArrow) ? 1 : 0
         stamp = ProcessInfo.processInfo.systemUptime
         // An arrow key carries .numericPad; the Shift key itself and a click do not.
         if flags.contains(.shift), !flags.contains(.numericPad) {
@@ -175,15 +179,34 @@ final class MacInputModifiers: NSObject, UIGestureRecognizerDelegate {
 
     /// The keys of an event no older than `seconds`; none for anything older, so a selection that
     /// no click or key made (VoiceOver, the app itself) is a plain one.
-    func recent(within seconds: TimeInterval = 1) -> (keys: UIKeyModifierFlags, arrow: Bool) {
+    func recent(within seconds: TimeInterval = 1) -> (keys: UIKeyModifierFlags, arrow: Bool, step: Int) {
         let now = ProcessInfo.processInfo.systemUptime
-        guard now - stamp <= seconds else { return ([], false) }
+        guard now - stamp <= seconds else { return ([], false, 0) }
         // A held arrow key repeats with no new key-down, so each read renews the keys.
         // ponytail: a key-repeat delay set over 1 s drops Shift before the first repeat.
         stamp = now
-        return (flags, arrow)
+        return (flags, arrow, step)
     }
 }
+/// Keeps MacMenu's copy of what a Log shows current while that Log is on screen: the Log tab's
+/// while its tab is the shown one, the saved-log sheet's while its Log half is.
+struct MacLogMenuPublisher: ViewModifier {
+    let state: MacLogMenuState
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { shown = true; set(state) }
+            .onDisappear { shown = false; set(nil) }
+            // A Log on a tab that is not shown still redraws.
+            .onChange(of: state) { (_: MacLogMenuState, now: MacLogMenuState) in if shown { set(now) } }
+    }
+
+    private func set(_ now: MacLogMenuState?) {
+        if state.inSheet { MacMenu.sheetLog = now } else { MacMenu.tabLog = now }
+    }
+}
+
 /// One write the list made to its own selection, numbered. A click on the row the list already
 /// holds writes that row again, which a change of the value alone would not show.
 struct MacListWrite: Equatable {

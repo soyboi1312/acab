@@ -327,6 +327,54 @@ final class DetectionLogLensTests: XCTestCase {
         XCTAssertEqual(s.selection, ["e"]); XCTAssertEqual(s.anchor, "e")
     }
 
+    /// The Mac Log's Shift-arrow rule. FAILS if the key changes any row but the one at the moving
+    /// end, if a row taken out with Command comes back before the end comes to it, or if a lost
+    /// end is not read from the selection.
+    func testLogShiftArrowMovesOneEndAndKeepsTheRest() {
+        let shown = ["a", "b", "c", "d", "e", "f"]
+        // Down grows the range, Up brings it back, and Up again grows it the other way.
+        var s = logShiftArrowSelection(step: 1, current: ["c"], anchor: "c", lead: "c", shown: shown)
+        XCTAssertEqual(s?.selection, ["c", "d"]); XCTAssertEqual(s?.lead, "d"); XCTAssertEqual(s?.anchor, "c")
+        s = logShiftArrowSelection(step: -1, current: ["c", "d"], anchor: "c", lead: "d", shown: shown)
+        XCTAssertEqual(s?.selection, ["c"]); XCTAssertEqual(s?.lead, "c")
+        s = logShiftArrowSelection(step: -1, current: ["c"], anchor: "c", lead: "c", shown: shown)
+        XCTAssertEqual(s?.selection, ["b", "c"]); XCTAssertEqual(s?.lead, "b")
+        // b, c and e are selected and d was taken out with Command last, so both ends are on a
+        // row that is not selected: d stays out, and Down then Up ends where it began.
+        s = logShiftArrowSelection(step: 1, current: ["b", "c", "e"], anchor: "d", lead: "d", shown: shown)
+        XCTAssertEqual(s?.selection, ["b", "c", "e", "f"]); XCTAssertEqual(s?.anchor, "b"); XCTAssertEqual(s?.lead, "f")
+        s = logShiftArrowSelection(step: -1, current: ["b", "c", "e", "f"], anchor: "b", lead: "f", shown: shown)
+        XCTAssertEqual(s?.selection, ["b", "c", "e"])
+        // A step back from e lands on d, which is not selected; the next Down puts d back, not e.
+        s = logShiftArrowSelection(step: -1, current: ["b", "c", "e"], anchor: "b", lead: "e", shown: shown)
+        XCTAssertEqual(s?.selection, ["b", "c"]); XCTAssertEqual(s?.lead, "d")
+        s = logShiftArrowSelection(step: 1, current: ["b", "c"], anchor: "b", lead: "d", shown: shown)
+        XCTAssertEqual(s?.selection, ["b", "c", "d"])
+        // The same with one row left: Up then Down never empties the selection.
+        s = logShiftArrowSelection(step: -1, current: ["c"], anchor: "d", lead: "d", shown: shown)
+        XCTAssertEqual(s?.selection, ["b", "c"]); XCTAssertEqual(s?.anchor, "c"); XCTAssertEqual(s?.lead, "b")
+        s = logShiftArrowSelection(step: 1, current: ["b", "c"], anchor: "c", lead: "b", shown: shown)
+        XCTAssertEqual(s?.selection, ["c"])
+        // A lead that is shown again but no longer selected is not stepped from: c comes next.
+        s = logShiftArrowSelection(step: 1, current: ["a", "b"], anchor: "a", lead: "c", shown: shown)
+        XCTAssertEqual(s?.selection, ["a", "b", "c"])
+        // A lead that left the list while the anchor stayed: the end away from the anchor moves.
+        s = logShiftArrowSelection(step: -1, current: ["b", "c", "d"], anchor: "b", lead: "gone", shown: shown)
+        XCTAssertEqual(s?.selection, ["b", "c"])
+        s = logShiftArrowSelection(step: 1, current: ["c", "d", "e"], anchor: "e", lead: "gone", shown: shown)
+        XCTAssertEqual(s?.selection, ["d", "e"])
+        // Both ends gone (a filter, Select All): the selection's own ends stand in.
+        s = logShiftArrowSelection(step: 1, current: ["b", "c"], anchor: nil, lead: "gone", shown: shown)
+        XCTAssertEqual(s?.selection, ["b", "c", "d"]); XCTAssertEqual(s?.anchor, "b")
+        s = logShiftArrowSelection(step: -1, current: ["c", "d"], anchor: nil, lead: nil, shown: shown)
+        XCTAssertEqual(s?.selection, ["b", "c", "d"]); XCTAssertEqual(s?.anchor, "d")
+        // Nothing at the list's edge, with every row selected, with none, or with no direction.
+        XCTAssertNil(logShiftArrowSelection(step: 1, current: Set(shown), anchor: "c", lead: nil, shown: shown))
+        XCTAssertNil(logShiftArrowSelection(step: -1, current: Set(shown), anchor: "c", lead: nil, shown: shown))
+        XCTAssertNil(logShiftArrowSelection(step: 1, current: [], anchor: "c", lead: "c", shown: shown))
+        XCTAssertNil(logShiftArrowSelection(step: 0, current: ["c"], anchor: "c", lead: "c", shown: shown))
+    }
+
     func testLogScopeSegmentLabelCountsOnlyActiveAndNew() {
         XCTAssertEqual(logScopeSegmentLabel(.active, count: 3), "active \u{00B7} 3")
         XCTAssertEqual(logScopeSegmentLabel(.new, count: 0), "new \u{00B7} 0")

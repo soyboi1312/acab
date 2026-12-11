@@ -172,6 +172,11 @@ struct ContributeView: View {
         // Hiding the native item also disables NavigationStack's edge-swipe pop. A field capture
         // must go through the same confirmation whether the user taps Back or swipes from the edge.
         .navigationBarBackButtonHidden(true)
+        #if targetEnvironment(macCatalyst)
+        // The menu bar's Back and Command-[ ask the same question as the button below, and
+        // the Beacon menu cannot reopen this tab at another page while a capture is under way.
+        .modifier(MacOwnsBack(holds: phase != .idle, back: requestDiscard))
+        #endif
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: requestDiscard) {
@@ -180,6 +185,7 @@ struct ContributeView: View {
                         .contentShape(Rectangle())
                 }
                 .disabled(preparing)
+                .macHelp("Back")
                 .accessibilityLabel("Back")
                 .accessibilityHint(captureWorthKeeping ? "Asks before discarding this capture" : "Returns to Beacon")
             }

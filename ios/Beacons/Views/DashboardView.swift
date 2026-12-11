@@ -293,6 +293,7 @@ struct DashboardView: View {
         } label: {
             Image(systemName: "questionmark.circle")
         }
+        .macHelp("Help and support")
         .accessibilityLabel("help and support")
     }
 

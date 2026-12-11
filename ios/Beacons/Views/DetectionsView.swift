@@ -226,10 +226,10 @@ func logFocusSeed(pendingAll: Bool, pendingCategory: String?) -> LogFocusSeed? {
 }
 
 /// The Log's selection on the Mac after a click or an arrow key lands on row `id`. A plain one
-/// selects that row alone. Command adds or removes it. Shift selects from the anchor (the last row
-/// picked without Shift) through it, in the order the rows are shown; with no anchor in the list
-/// it is a plain pick. Pure, and outside the Mac's code, so the tests (which run on an iPhone)
-/// cover it; only the Mac calls it.
+/// selects that row alone. Command adds or removes it. Shift selects from `anchor` through it, in
+/// the order the rows are shown; with no anchor in the list it is a plain pick. Pure, and outside
+/// the Mac's code, so the tests (which run on an iPhone) cover it; only the Mac calls it.
+/// The anchor it returns is the one to keep for the next call.
 func logSelection(after id: String, command: Bool, shift: Bool, current: Set<String>,
                   anchor: String?, shown: [String]) -> (selection: Set<String>, anchor: String?) {
     if shift, let anchor, let a = shown.firstIndex(of: anchor), let b = shown.firstIndex(of: id) {
@@ -237,6 +237,40 @@ func logSelection(after id: String, command: Bool, shift: Bool, current: Set<Str
     }
     if command { return (current.symmetricDifference([id]), id) }
     return ([id], id)
+}
+
+/// The Log's selection on the Mac after Shift with Up (`step` -1) or Down (1). The range's
+/// moving end goes one row that way. Going away from where the range began, the row it comes to
+/// is put in (it may be in already). Going back towards it, the row it leaves is taken out. No
+/// other row changes, so a row taken out with Command stays out until the end comes to it going
+/// away.
+/// `lead` is the moving end and `anchor` where the range began. Each counts only while it is a
+/// selected row that is shown (Command takes one out, a filter or the feed hides one). A lost
+/// one is read from the selection: it is the selection's other end from the one that is left,
+/// when that one is the first or last selected row. Otherwise the lead is the last selected row
+/// for Down and the first for Up, and the anchor the other way round. The lead that comes back
+/// is the row the end moved to, selected or not. Nil when there is nothing to do: no direction,
+/// no selection, or the moving end is at the list's edge. Pure and outside the Mac's code for the
+/// tests, as logSelection is; only the Mac calls it.
+func logShiftArrowSelection(step: Int, current: Set<String>, anchor: String?, lead: String?,
+                            shown: [String]) -> (selection: Set<String>, anchor: String, lead: String)? {
+    guard step != 0, let top = shown.firstIndex(where: current.contains),
+          let bottom = shown.lastIndex(where: current.contains) else { return nil }
+    func place(_ id: String?) -> Int? {
+        guard let id, current.contains(id) else { return nil }
+        return shown.firstIndex(of: id)
+    }
+    func otherEnd(from end: Int?, else byKey: Int) -> Int {
+        end == top ? bottom : end == bottom ? top : byKey
+    }
+    let anchorAt = place(anchor), leadAt = place(lead)
+    let from = leadAt ?? otherEnd(from: anchorAt, else: step > 0 ? bottom : top)
+    let start = anchorAt ?? otherEnd(from: leadAt, else: step > 0 ? top : bottom)
+    let to = min(max(from + step, 0), shown.count - 1)
+    guard to != from else { return nil }
+    var next = current
+    if (from - start) * step >= 0 { next.insert(shown[to]) } else { next.remove(shown[from]) }
+    return (next, shown[start], shown[to])
 }
 
 /// What the Log's unreadable-log notice shows: `notice` (BLEManager.unreadableLogNotice), or nil in
@@ -278,15 +312,21 @@ struct DetectionsView: View {
     /// by the same watermark rule as DeviceView's deep-link tokens.
     private let findToken: Int
     private let exportToken: Int
+    private let gpxToken: Int
     @State private var handledFindToken = 0
     @State private var handledExportToken = 0
+    @State private var handledGPXToken = 0
     @FocusState private var searchFieldFocused: Bool
+    /// False for the Log tab while the connect screen covers the tabs (MainTabView sets it);
+    /// true in the saved-log sheet, which never sets it.
+    @Environment(\.receivesMapFocus) private var macTabsShown
     /// A sheet around this Log whose Done also takes Esc (SavedLogTabs).
     @Environment(\.macEscapeClaims) private var escapeClaims
 
-    init(findToken: Int = 0, exportToken: Int = 0) {
+    init(findToken: Int = 0, exportToken: Int = 0, gpxToken: Int = 0) {
         self.findToken = findToken
         self.exportToken = exportToken
+        self.gpxToken = gpxToken
     }
     /// What the list itself has selected: at most the one row just clicked or just reached with
     /// an arrow key (macCursorMoved). `selection` below is what the user has selected, which
@@ -295,8 +335,12 @@ struct DetectionsView: View {
     @State private var macCursor: Set<String> = []
     /// The list's last write to `macCursor` (logList). Each one is a click or an arrow key.
     @State private var macWrite = MacListWrite()
-    /// Where a Shift-click's range starts: the last row picked without Shift.
+    /// Where a Shift-click's range starts: the anchor that logSelection or logShiftArrowSelection
+    /// gave back last.
     @State private var macAnchor: String?
+    /// The range's moving end: the last row picked at all, or reached with Shift and an arrow
+    /// key. Nil after Select All.
+    @State private var macLead: String?
     /// What a row menu's action still has to ask or say (MacDetectionPrompts).
     @State private var macPrompt: MacDetectionPrompt?
     #endif
@@ -749,7 +793,7 @@ struct DetectionsView: View {
     /// - an arrow key writes the next row, or the row the list had last when it holds none;
     /// - Shift with an arrow key, while the list holds a row, writes the next row once, then no
     ///   row, then a row again. Here the list holds none by then, and it writes the row it had
-    ///   last.
+    ///   last, so the range is made here from the key's direction (MacInputModifiers.step).
     private func macCursorMoved(from old: Set<String>, to cursor: Set<String>, drawn shown: [Detection]) {
         let last = MacInputModifiers.shared.recent()
         // Command counts on a click only: with an arrow key it is not a selection gesture.
@@ -758,17 +802,27 @@ struct DetectionsView: View {
         // only while the list holds none, so a second Shift-click with the key still down should
         // report its row too (not tried: the click tool lets go of the key between clicks).
         if shift { macCursor = [] }
-        // ponytail: Shift with an arrow key selects nothing. What the list writes for it is no
-        // range, and a range by hand needs the key's direction.
-        if shift, last.arrow { return }
-        guard let id = cursor.first ?? (command ? old.first : nil) else { return }
         let ids = shown.map(\.id)
         // No range from an anchor that a seeded lens or Mute N left behind with nothing selected.
         let current = selection.intersection(ids)
-        let next = logSelection(after: id, command: command, shift: shift, current: current,
-                                anchor: current.isEmpty ? nil : macAnchor, shown: ids)
-        selection = next.selection
-        macAnchor = next.anchor
+        // Shift with an arrow key: what the list writes for it is no range, so its write only
+        // says that the key went down, and the range's moving end goes one row the key's way
+        // (logShiftArrowSelection). Nothing without a selection, at the list's edge, or when the
+        // key cannot be told.
+        if shift, last.arrow {
+            guard let next = logShiftArrowSelection(step: last.step, current: current, anchor: macAnchor,
+                                                    lead: macLead, shown: ids) else { return }
+            selection = next.selection
+            macAnchor = next.anchor
+            macLead = next.lead
+        } else {
+            guard let id = cursor.first ?? (command ? old.first : nil) else { return }
+            let next = logSelection(after: id, command: command, shift: shift, current: current,
+                                    anchor: current.isEmpty ? nil : macAnchor, shown: ids)
+            selection = next.selection
+            macAnchor = next.anchor
+            macLead = id
+        }
         selectedDetail = selection.count == 1 ? shown.first { $0.id == selection.first } : nil
     }
 
@@ -819,6 +873,56 @@ struct DetectionsView: View {
         let base = (paused ? frozenExport : nil) ?? ble.detectionExportSnapshot()
         export(.csv, snapshot: BLEManager.DetectionExportSnapshot(rows: macRows(picked), unseenIDs: base.unseenIDs),
                qualifier: "SELECTED")
+    }
+
+    /// Esc is this Log's while its search field has focus, or while rows are selected in the
+    /// list on screen. Not for the Log tab while the connect screen covers the tabs: it stays
+    /// loaded there, and `macTabsShown` is false.
+    private var macTakesEscape: Bool {
+        searchFieldFocused || (listOnScreen && macTabsShown && !selection.isEmpty)
+    }
+
+    /// True while nothing is presented over this Log: no sheet over the Log tab, and only its own
+    /// sheet for the saved log's. Asked at the key press, since nothing redraws this view when a
+    /// sheet goes up.
+    private var macInFront: Bool { MacMenu.coverDepth == (escapeClaims != nil ? 1 : 0) }
+
+    /// What the menu bar's Log items read (MacMenu.log).
+    private func macMenuState(_ snap: LogSnapshot) -> MacLogMenuState {
+        MacLogMenuState(sort: sortOrder, offlineOnly: offlineOnly, paused: paused,
+                        selected: macPicked(snap).count, hasRows: !ble.logDetections.isEmpty,
+                        canSelect: hSize == .regular && !snap.shown.isEmpty,
+                        inSheet: escapeClaims != nil)
+    }
+
+    /// A menu bar item for the Log (MacMenu.allows has let it through). Two Logs can be loaded,
+    /// the Log tab's and the saved-log sheet's over it: the one in front acts.
+    private func macMenu(_ command: MacMenuCommand?, _ snap: LogSnapshot) {
+        let inSheet = escapeClaims != nil
+        guard let command, inSheet == MacMenu.covered else { return }
+        switch command {
+        case .sortNewest: sortOrder = .newest
+        case .sortStrongest: sortOrder = .strongest
+        case .offlineOnly: offlineOnly.toggle()
+        case .pauseFeed: paused ? resumeFeed() : pauseFeed()
+        case .markSeen: markSeen()
+        case .clearLog: confirmClear = true
+        case .muteSelected:
+            ignoreSelected()
+            selectedDetail = nil   // with one row selected its details were open; the row is let go
+        case .copyRows: macCopyPrivately(BLEManager.macRowsText(macRows(macPicked(snap))))
+        case .selectAll:
+            selection = Set(snap.shown.map(\.id))
+            selectedDetail = selection.count == 1 ? snap.shown.first : nil
+            // No moving end: the next Shift with an arrow key takes it from the selection. The
+            // anchor stays for a Shift-click.
+            macLead = nil
+        // The Log tab's own come as tokens (MainTabView), which also reach a Log not loaded yet.
+        case .find where inSheet: searchFieldFocused = true
+        case .export where inSheet: export(.csv)
+        case .exportGPX where inSheet: export(.gpx)
+        default: break
+        }
     }
 
     /// A row's right-click menu. On one of several selected rows it acts on all of them; on any
@@ -980,8 +1084,7 @@ struct DetectionsView: View {
             // no click follows. The next plain arrow key then writes the row the list had last
             // (seen live) and the key after it moves. A Shift that went down in another app is not
             // seen here, so the first Shift-click after it should pick a wrong range or nothing
-            // (from the measured rules, not tried). A range by hand from the arrow key's own
-            // direction would let the list keep its row; that direction is not read yet.
+            // (from the measured rules, not tried).
             .onReceive(NotificationCenter.default.publisher(for: MacInputModifiers.shiftDown)) { (_: Notification) in
                 macCursor = []
             }
@@ -992,6 +1095,11 @@ struct DetectionsView: View {
             }
             .onChange(of: selectedDetail?.id) { (_: String?, open: String?) in
                 if open == nil, selection.count == 1 { selection = [] }
+            }
+            // The end of a range that Shift with an arrow key moved may be off screen: the list
+            // scrolls for its own row only.
+            .onChange(of: macLead) { (_: String?, lead: String?) in
+                if let lead { proxy.scrollTo(lead) }
             }
             // The recognizer that reads Command and Shift, on whichever window holds this Log
             // (the saved-log sheet has its own).
@@ -1156,15 +1264,29 @@ struct DetectionsView: View {
         // SwiftUI, so the Log stayed filtered by text it no longer showed (macOS 27.2,
         // 2026-12-09). While the field has focus this takes Esc and clears the search for real;
         // the next Esc goes to whatever had it before (a sheet's Done).
+        // With the field out of focus, Esc lets go of the selected rows, which closes the
+        // details beside them as it closes the Map's pane. Not behind a sheet or dialog over
+        // this Log: an Esc that still came here then does nothing.
         .background {
-            Button("Clear Search") { searchText = ""; searchFieldFocused = false }
-                .keyboardShortcut(.cancelAction)
-                .disabled(!searchFieldFocused)
-                .opacity(0)
-                .accessibilityHidden(true)
+            Button("Clear Search") {
+                if searchFieldFocused {
+                    searchText = ""; searchFieldFocused = false
+                } else if macInFront {
+                    selection = []; selectedDetail = nil
+                }
+            }
+            .keyboardShortcut(.cancelAction)
+            .disabled(!macTakesEscape)
+            .opacity(0)
+            .accessibilityHidden(true)
         }
-        .onChange(of: searchFieldFocused, initial: true) { (_: Bool, focused: Bool) in
-            escapeClaims?.wrappedValue.logSearch = focused
+        .onChange(of: macTakesEscape, initial: true) { (_: Bool, takes: Bool) in
+            escapeClaims?.wrappedValue.logSearch = takes
+        }
+        // The menu bar's Log items (LaunchDelegate.buildMenu): what they read, and what they do.
+        .modifier(MacLogMenuPublisher(state: macMenuState(snap)))
+        .onReceive(NotificationCenter.default.publisher(for: MacMenu.notification)) { (note: Notification) in
+            macMenu(note.object as? MacMenuCommand, snap)
         }
         .onChange(of: findToken, initial: true) { (_: Int, token: Int) in
             guard DeviceView.shouldHandleOpenToken(token, handledWatermark: handledFindToken) else { return }
@@ -1175,6 +1297,11 @@ struct DetectionsView: View {
             guard DeviceView.shouldHandleOpenToken(token, handledWatermark: handledExportToken) else { return }
             handledExportToken = token
             if !ble.logDetections.isEmpty { export(.csv) }
+        }
+        .onChange(of: gpxToken, initial: true) { (_: Int, token: Int) in
+            guard DeviceView.shouldHandleOpenToken(token, handledWatermark: handledGPXToken) else { return }
+            handledGPXToken = token
+            if !ble.logDetections.isEmpty { export(.gpx) }
         }
         #else
         .sheet(item: $exportFile) { ShareSheet(items: [$0.url]) }
@@ -1864,6 +1991,9 @@ private struct LogToolsMenuButton: UIViewRepresentable {
     func makeUIView(context: Context) -> UIButton {
         let button = UIButton(type: .system)
         button.accessibilityLabel = "Log tools"
+        #if targetEnvironment(macCatalyst)
+        button.toolTip = "Log tools"
+        #endif
         // A hover highlight under an iPad pointer. No large content viewer: at accessibility text
         // sizes a press opens the menu, which draws its items large itself.
         button.isPointerInteractionEnabled = true

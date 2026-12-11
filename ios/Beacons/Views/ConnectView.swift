@@ -1034,31 +1034,29 @@ private struct SavedLogTabs: View {
     @State private var tab = 2
     @Environment(\.dismiss) private var dismiss
     #if targetEnvironment(macCatalyst)
-    /// The Map's details pane, or the Log's search, has Esc (MacEscapeClaims), not this sheet.
+    /// The Map's details pane, or the Log's search or selected rows, have Esc (MacEscapeClaims),
+    /// not this sheet.
     @State private var escapeClaims = MacEscapeClaims()
     #endif
 
     var body: some View {
         #if targetEnvironment(macCatalyst)
-        // A Mac sheet has no swipe to close: the tabs become a segmented control beside Done,
-        // which Esc presses unless the shown tab has a use for Esc of its own. Stacked above the
-        // tabs, not inset over them, so it never covers the Log's search field and tools.
+        // A Mac sheet has no swipe to close: the tabs become a segmented control over them, and
+        // Done is at the bottom right, on Esc unless the shown tab has a use for Esc of its own
+        // (not on Return: the Log has a search field). Both stacked with the tabs, not inset over
+        // them, so neither ever covers the Log's search field and tools.
         VStack(spacing: 0) {
-            HStack {
-                Picker("Saved log view", selection: $tab) {
-                    Text("Map").tag(1)
-                    Text("Log").tag(2)
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(tabTakesEscape ? nil : .cancelAction)
+            Picker("Saved log view", selection: $tab) {
+                Text("Map").tag(1)
+                Text("Log").tag(2)
             }
-            .padding(.horizontal, 16)
+            .pickerStyle(.segmented)
+            .fixedSize()
             .padding(.vertical, 10)
             tabs
                 .environment(\.macEscapeClaims, $escapeClaims)
+            MacSheetButtons(holdsEscape: !tabTakesEscape, holdsReturn: false, cancel: { dismiss() },
+                            defaultTitle: "Done", defaultAction: { dismiss() }).footer
         }
         .macWindowSheet()
         #else

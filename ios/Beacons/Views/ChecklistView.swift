@@ -205,13 +205,22 @@ struct ChecklistView: View {
             // gives the bar its own region (HIG Toolbars) and keeps the drawn header as it is.
             .modifier(SoftTopScrollEdge())
             .navigationBarTitleDisplayMode(.inline)
+            #if targetEnvironment(macCatalyst)
+            // The Mac's buttons are in the row under the list (macButtons), which leaves the bar
+            // with nothing to hold.
+            .toolbar(.hidden, for: .navigationBar)
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { close(onNotNow) }
                         .macCancelShortcut()
                 }
             }
+            #endif
         }
+        #if targetEnvironment(macCatalyst)
+        .macSheetButtonRow(macButtons)
+        #endif
         .preferredColorScheme(.dark)
         .macWindowSheet(maxWidth: 720)
         .presentationDetents([.large])
@@ -340,15 +349,35 @@ struct ChecklistView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, textInset)
             }
+            #if targetEnvironment(macCatalyst)
+            // Continue and Not Now are the sheet's own two buttons on the Mac (macButtons).
+            if !replay, choice != .continueOrNotNow {
+                locationButtons(choice)
+                    .padding(.leading, textInset)
+            }
+            #else
             if !replay {
                 locationButtons(choice)
                     .padding(.leading, textInset)
             }
+            #endif
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// The sheet's buttons on the Mac, bottom right: Continue on Return beside Not Now on Esc
+    /// while the Location row has that question to ask, else Done on both keys. Not Now and Done
+    /// do what the iPhone's Done does.
+    private var macButtons: MacSheetButtons {
+        let asks = !replay && finishSetupLocationChoice(isAuthorized: ble.locationAuthorized,
+                                                        isDenied: ble.locationDenied) == .continueOrNotNow
+        return MacSheetButtons(cancelTitle: asks ? "Not Now" : nil, cancel: { close(onNotNow) },
+                               defaultTitle: asks ? "Continue" : "Done",
+                               defaultAction: { close(asks ? onContinueLocation : onNotNow) })
+    }
+    #endif
     /// `kind` names the board in the rationale's "lets the {noun} label buffered hits" clause.
     /// The `.done` arm has no paragraph: the row's subtitle ("allowed; Map and background Live
     /// Mode are ready") already says it, and a second sentence under it said the same thing

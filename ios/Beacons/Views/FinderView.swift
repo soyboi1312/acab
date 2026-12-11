@@ -47,6 +47,7 @@ struct FinderView: View {
                             .background(ACABTheme.bg2, in: Circle())
                     }
                     .macCancelShortcut()
+                    .macHelp("Close")
                     .accessibilityLabel("Close")
                 }
                 Text("\(d.titleName) · \(dossierHeroSubtitle(node: d.nodeName, makerOrVendor: d.maker ?? d.vendor, headline: d.titleName))")

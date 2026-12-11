@@ -108,6 +108,7 @@ struct HelpView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .macHelp("Clear search")
                 .accessibilityLabel("Clear search")
             }
         }
