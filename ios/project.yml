@@ -92,6 +92,12 @@ targets:
         CFBundleDisplayName: "beacons"
         # The Mac App Store files the app under Utilities. iOS does not read it.
         LSApplicationCategoryType: public.app-category.utilities
+        # Mac: with these false, macOS asks the app to quit at logout and restart rather than
+        # ending it, so the quit-time log write runs (BLEManager.macBeforeQuit), and it does not
+        # end a hidden app on its own. Force Quit and a crash still skip that write. A Mac build
+        # gets both as true unless they are set here; iOS does not read them.
+        NSSupportsSuddenTermination: false
+        NSSupportsAutomaticTermination: false
         # Drive version/build from the MARKETING_VERSION / CURRENT_PROJECT_VERSION
         # build settings (XcodeGen otherwise bakes a literal 1.0/1 into the plist,
         # which then wins because GENERATE_INFOPLIST_FILE is NO).

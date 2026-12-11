@@ -1218,8 +1218,8 @@ func tabHeaderUsesSingleRow(_ size: DynamicTypeSize) -> Bool { !size.isAccessibi
 ///   roots showed too; without it the bar is 54pt, the content starts right under that row, and
 ///   the title still draws once, leading. Not on the Mac: its tabs are a sidebar, so the centre
 ///   is free and the principal stays at every width.
-/// - The Mac draws no title of its own (the Mac fence in `body`): the sidebar's selected row and
-///   the window's title name the tab.
+/// - The Mac draws no title of its own (the Mac fence in `body`): the sidebar's selected row
+///   names the tab.
 /// - Accessibility sizes: today's system bar, `accessibilityTitleMode` (`.large` for Status, Log
 ///   and Beacon; `.inline` for the Map, which keeps as much map height as possible), with the
 ///   same buttons as trailing items.
