@@ -91,6 +91,7 @@ struct RootView: View {
     @State private var showSetupHelp = false
     #if targetEnvironment(macCatalyst)
     @State private var showMenuHelp = false
+    @State private var showMacSettings = false
     #endif
     @State private var checklistWasPresented = false
     @State private var requestLocationAfterSetup = false
@@ -148,12 +149,23 @@ struct RootView: View {
             helpSheet(scrollToId: "q-setup") { showSetupHelp = false }
         }
         #if targetEnvironment(macCatalyst)
-        // Help > Beacons Help (LaunchDelegate.buildMenu). Not over another of this view's sheets.
+        // Help > Beacons Help and Settings… (LaunchDelegate.buildMenu), with or without the
+        // tabs. Not over another of this view's sheets.
         .sheet(isPresented: $showMenuHelp) { helpSheet(scrollToId: nil) { showMenuHelp = false } }
+        // Handed its two objects, as the checklist sheet is handed its own: without that, this
+        // sheet's DeviceView stopped on a missing BLEManager (macOS 27.2, 2026-12-10).
+        .sheet(isPresented: $showMacSettings) {
+            DeviceView(macSettingsClose: { showMacSettings = false })
+                .environmentObject(ble)
+                .environmentObject(FirmwareManifestStore.shared)
+        }
         .onReceive(NotificationCenter.default.publisher(for: MacMenu.notification)) { (note: Notification) in
-            guard case .help? = note.object as? MacMenuCommand,
-                  !showSampleTour, !showChecklist, !showSetupHelp else { return }
-            showMenuHelp = true
+            guard !showSampleTour, !showChecklist, !showSetupHelp, !showMenuHelp, !showMacSettings else { return }
+            switch note.object as? MacMenuCommand {
+            case .help?: showMenuHelp = true
+            case .settings?: showMacSettings = true
+            default: break
+            }
         }
         .onChange(of: mainIsUsable, initial: true) { (_: Bool, shown: Bool) in MacMenu.tabsShown = shown }
         #endif

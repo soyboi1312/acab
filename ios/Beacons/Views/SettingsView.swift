@@ -592,6 +592,11 @@ struct DeviceView: View {
     @State private var handledLiveModeToken = 0
     /// The Mac menu bar's Refresh Beacon Status (⌘R), bumped by MainTabView; 0 everywhere else.
     private let refreshToken: Int
+    #if targetEnvironment(macCatalyst)
+    /// Set in the Mac's Settings sheet (⌘,), where this view draws macSettingsPage and not the
+    /// tab. Calling it closes the sheet. Nil on the Beacon tab.
+    private var macCloseSettings: (() -> Void)?
+    #endif
     @State private var handledRefreshToken = 0
     /// The promoted firmware banner's inline disclosure, the one fold left on this tab.
     @State private var firmwareBannerOpen = false
@@ -619,6 +624,14 @@ struct DeviceView: View {
             ?? (DeviceView.launchPath.isEmpty ? DeviceView.launchSegment : .phone))
         _path = State(initialValue: DeviceView.launchPath)
     }
+    #if targetEnvironment(macCatalyst)
+
+    /// The Mac's Settings sheet (RootView presents it): this Mac's cards only.
+    init(macSettingsClose close: @escaping () -> Void) {
+        self.init()
+        macCloseSettings = close
+    }
+    #endif
 
     /// Parsed once per process: MainTabView rebuilds DeviceView on every RootView body pass (~3 Hz),
     /// the same reason as MainTabView.launchTab.
@@ -679,6 +692,12 @@ struct DeviceView: View {
     // names its parameter types. Do not fold the stages back into one chain.
     var body: some View {
         NavigationStack(path: $path) { beaconDeepLinks }
+            #if targetEnvironment(macCatalyst)
+            // The Settings sheet draws its page in place of the tab (beaconRoot builds no rows
+            // there). The hooks below stay on both. The page needs only the foreground refresh,
+            // for its blocked-notifications warning.
+            .macReplaced(macCloseSettings != nil) { macSettingsPage }
+            #endif
             .onAppear(perform: sync)
             .onChange(of: ble.status) { (_: DeviceStatus?, _: DeviceStatus?) in sync() }
             // motorolaOn is its own mirror: a real frame moves `status` too (DeviceStatus.moto), but
@@ -705,6 +724,41 @@ struct DeviceView: View {
             }
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// The Mac's Settings sheet (⌘,): the two cards the Beacon tab's THIS MAC rows push, in a
+    /// sheet their own size (the cards scroll where the window is shorter), with Done at the
+    /// bottom right. The tab keeps those rows.
+    private var macSettingsPage: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Kicker("SETTINGS").accessibilityAddTraits(.isHeader)
+                Text("notifications and display for this Mac. a connected board's settings are on the Beacon tab.")
+                    .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ScrollView {
+                VStack(spacing: 12) {
+                    // As in beaconRoot: this read repaints notifyCard's blocked warning after the
+                    // foreground permission refresh.
+                    let _ = systemPermissionRevision
+                    notifyCard
+                    displayCard
+                }
+            }
+            // In a short window the Display card starts below the fold: show that there is more.
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.visible)
+            .scrollIndicatorsFlash(onAppear: true)
+            MacSheetButtons(cancel: { macCloseSettings?() }, defaultTitle: "Done",
+                            defaultAction: { macCloseSettings?() })
+        }
+        .padding(24)
+        .macFittedSheet(width: 520)
+        .background(ACABTheme.bg.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+    }
+
+    #endif
     /// Stage two: the root page plus the three deep-link tokens (exactly three onChange calls).
     private var beaconDeepLinks: some View {
         beaconRoot
@@ -728,7 +782,13 @@ struct DeviceView: View {
             // render off notifier.mutedBySystem / liveActivitiesEnabled, plain cached vars
             // with no publisher of their own.
             let _ = systemPermissionRevision
+            #if targetEnvironment(macCatalyst)
+            // Not in the Settings sheet: a NavigationStack builds its root at once, and body
+            // then drops the stack for macSettingsPage.
+            if macCloseSettings == nil { if hSize == .regular { regularLayout } else { compactList } }
+            #else
             if hSize == .regular { regularLayout } else { compactList }
+            #endif
         }
         // One header row: "Beacon" leading, refresh trailing (TabHeader, M2).
         .tabHeader("Beacon") { refreshButton }
@@ -2803,6 +2863,11 @@ struct DeviceView: View {
         .tint(ACABTheme.tint)
         .accessibilityLabel(spokenControlText(name))
         .accessibilityHint((exp ? "Experimental. " : "") + spokenControlText(sub))
+        #if targetEnvironment(macCatalyst)
+        // A Mac checkbox is only as wide as its label, where a switch fills its row. Without
+        // this, a stack that centres its rows indents each one by a different amount.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #endif
     }
 
     /// VoiceOver should speak the domain abbreviations as concepts, not guess at strings such as

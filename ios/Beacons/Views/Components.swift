@@ -1410,7 +1410,9 @@ extension View {
 /// main one on Return. Drawn in the app's own faces (tint for the main one), not the system's
 /// push buttons, whose default button takes the Mac's accent colour and not the app's tint.
 struct MacSheetButtons: View {
-    let cancelTitle: String
+    /// Nil in a sheet with one button: nobody sees the cancel button then, and it is there to
+    /// hold Esc.
+    var cancelTitle: String?
     let cancel: () -> Void
     let defaultTitle: String
     let defaultAction: () -> Void
@@ -1418,9 +1420,12 @@ struct MacSheetButtons: View {
     var body: some View {
         HStack(spacing: 10) {
             Spacer(minLength: 0)
-            Button(action: cancel) { face(cancelTitle, ink: ACABTheme.text, fill: ACABTheme.bg2) }
+            Button(action: cancel) { face(cancelTitle ?? defaultTitle, ink: ACABTheme.text, fill: ACABTheme.bg2) }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
+                .opacity(cancelTitle == nil ? 0 : 1)
+                .allowsHitTesting(cancelTitle != nil)
+                .accessibilityHidden(cancelTitle == nil)
             Button(action: defaultAction) { face(defaultTitle, ink: ACABTheme.onAccent, fill: ACABTheme.tint) }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.defaultAction)
@@ -1435,6 +1440,17 @@ struct MacSheetButtons: View {
             .frame(minWidth: 76, minHeight: ACABTheme.hit)
             .background(fill, in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
             .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    /// Apply to the content of a Mac sheet that is `width` wide and as tall as its content.
+    func macFittedSheet(width: CGFloat) -> some View { modifier(MacFittedSheet(width: width)) }
+
+    /// `page` in place of this view while `on`. For a flag that never changes in a view's life.
+    @ViewBuilder
+    func macReplaced<Page: View>(_ on: Bool, @ViewBuilder with page: () -> Page) -> some View {
+        if on { page() } else { self }
     }
 }
 
@@ -1474,7 +1490,8 @@ struct MacEscapeClaims {
     var logSearch = false
 }
 
-/// Measures the window for macWindowSheet. Applied once, at the root of the window's content.
+/// Measures the window for macWindowSheet and macFittedSheet. Applied once, at the root of the
+/// window's content.
 private struct MacWindowSizeReader: ViewModifier {
     @State private var size: CGSize = .zero
     func body(content: Content) -> some View {
@@ -1490,13 +1507,30 @@ private struct MacWindowSizeReader: ViewModifier {
 struct MacWindowSheetSizing: PresentationSizing {
     let window: CGSize
     let maxWidth: CGFloat
+    /// The tallest a Mac sheet gets in a window this size (640 until the window is measured).
+    static func height(in window: CGSize) -> CGFloat {
+        window.height > 0 ? max(window.height - 40, 360) : 640
+    }
     func proposedSize(for root: PresentationSizingRoot,
                       context: PresentationSizingContext) -> ProposedViewSize {
         guard window.width > 0, window.height > 0 else {
-            return ProposedViewSize(width: min(900, maxWidth), height: 640)
+            return ProposedViewSize(width: min(900, maxWidth), height: Self.height(in: window))
         }
         return ProposedViewSize(width: min(max(window.width - 80, 420), maxWidth),
-                                height: max(window.height - 40, 360))
+                                height: Self.height(in: window))
+    }
+}
+
+/// A Mac sheet as tall as its content, up to the height macWindowSheet gives: past that the
+/// sheet would hang below its window, so the content needs a ScrollView to give way.
+private struct MacFittedSheet: ViewModifier {
+    let width: CGFloat
+    @Environment(\.macWindowSize) private var window
+    func body(content: Content) -> some View {
+        content
+            .frame(width: width)
+            .frame(maxHeight: MacWindowSheetSizing.height(in: window))
+            .presentationSizing(.fitted)
     }
 }
 

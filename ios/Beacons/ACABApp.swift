@@ -113,7 +113,7 @@ final class LaunchDelegate: UIResponder, UIApplicationDelegate {
         func inline(_ children: [UIMenuElement]) -> UIMenu {
             UIMenu(options: .displayInline, children: children)
         }
-        // The Beacon tab holds the board's settings and this Mac's, side by side.
+        // This Mac's settings, in a sheet (RootView). The board's own stay on the Beacon tab.
         builder.insertSibling(inline([key("Settings…", ",", .settings)]), afterMenu: .about)
         // File > Duplicate, Move, Rename… and Export As… are UIKit's document items; no documents here.
         builder.remove(menu: .document)
@@ -169,8 +169,8 @@ final class LaunchDelegate: UIResponder, UIApplicationDelegate {
 
 #if targetEnvironment(macCatalyst)
 /// What a Mac menu item asks of the window: MainTabView acts on the tab ones (find and export go
-/// on to DetectionsView), RootView on help, ConnectView on savedLog. Posted as the object of
-/// MacMenu.notification.
+/// on to DetectionsView), RootView on help and settings, ConnectView on savedLog. Posted as the
+/// object of MacMenu.notification.
 enum MacMenuCommand: String {
     // One case per menu item: UIKit drops a second item with the same action and value.
     case settings, status, map, log, beacon, refresh, find, export, help, savedLog
@@ -181,8 +181,8 @@ enum MacMenuCommand: String {
         case .status: 0
         case .map: 1
         case .log, .find, .export: 2
-        case .beacon, .settings, .refresh: 3
-        case .help, .savedLog: nil
+        case .beacon, .refresh: 3
+        case .settings, .help, .savedLog: nil
         }
     }
 
@@ -192,9 +192,9 @@ enum MacMenuCommand: String {
 
     var scope: Scope {
         switch self {
-        case .help: .always
+        case .help, .settings: .always
         case .savedLog: .connectScreen
-        case .settings, .status, .map, .log, .beacon, .refresh, .find, .export: .tabs
+        case .status, .map, .log, .beacon, .refresh, .find, .export: .tabs
         }
     }
 }
