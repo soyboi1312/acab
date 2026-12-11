@@ -1216,8 +1216,10 @@ func tabHeaderUsesSingleRow(_ size: DynamicTypeSize) -> Bool { !size.isAccessibi
 ///   iOS 27, 2026-09-25, Beacon tab: with the principal the navigation bar was 108pt tall and
 ///   the hero sat 54pt lower, the empty band under the tab bar row that the Status, Map and Log
 ///   roots showed too; without it the bar is 54pt, the content starts right under that row, and
-///   the title still draws once, leading. Not on the Mac: its tab bar sits in the window's title
-///   bar, so the centre is free and the principal stays at every width.
+///   the title still draws once, leading. Not on the Mac: its tabs are a sidebar, so the centre
+///   is free and the principal stays at every width.
+/// - The Mac draws no title of its own (the Mac fence in `body`): the sidebar's selected row and
+///   the window's title name the tab.
 /// - Accessibility sizes: today's system bar, `accessibilityTitleMode` (`.large` for Status, Log
 ///   and Beacon; `.inline` for the Map, which keeps as much map height as possible), with the
 ///   same buttons as trailing items.
@@ -1252,8 +1254,8 @@ struct TabHeader<Trailing: View>: ViewModifier {
     /// runtime was measured.
     private var usesHiddenPrincipal: Bool {
         #if targetEnvironment(macCatalyst)
-        // The Mac draws the tab bar in the window's title bar, so the bar's centre is free here
-        // too ("Status" twice, Mac Catalyst, macOS 27.2, 2026-12-09).
+        // The Mac's tabs are a sidebar, so the bar's centre is free here too ("Status" twice
+        // when they were in the window's title bar, Mac Catalyst, macOS 27.2, 2026-12-09).
         true
         #else
         hSize != .regular || verticalBar
@@ -1279,8 +1281,13 @@ struct TabHeader<Trailing: View>: ViewModifier {
                             ToolbarItem(placement: .principal) { hiddenPrincipal }
                                 .sharedBackgroundVisibility(.hidden)
                         }
+                        #if targetEnvironment(macCatalyst)
+                        // No title on the Mac: the sidebar's selected row names the tab (owner,
+                        // 2026-12-09), and a sheet's segmented control names its own.
+                        #else
                         ToolbarItem(placement: .topBarLeading) { titleText }
                             .sharedBackgroundVisibility(.hidden)
+                        #endif
                         if hasTrailingItems {
                             trailingGroup
                                 .sharedBackgroundVisibility(trailingSharedBackground)
@@ -1373,6 +1380,90 @@ extension EnvironmentValues {
     /// Set by a Mac sheet whose Done takes Esc (SavedLogTabs). A tab inside reports here while it
     /// has a use for Esc of its own, so the sheet lets Esc go to it instead.
     @Entry var macEscapeClaims: Binding<MacEscapeClaims>? = nil
+    /// RootView's pinned banners (reconnect, sample data, offline sync), handed to the main tabs,
+    /// which draw them over their own content (macUnderPinnedBanners).
+    @Entry var macPinnedBanners: AnyView? = nil
+}
+
+/// A main tab's content with RootView's pinned banners over it. In the tab, not above the tab
+/// view: the sidebar then keeps the window's full height while a banner shows. A stack, not a
+/// top safe-area inset: the tab's navigation stack does not take the inset, and the banner drew
+/// over the top of the page (macOS 27.2, 2026-12-10). With no banner the tab's bar still joins
+/// the window's title bar; under a banner it is a row of its own.
+private struct MacUnderPinnedBanners: ViewModifier {
+    @Environment(\.macPinnedBanners) private var banners
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            banners
+            content
+        }
+        // The banners' gutters are the page colour, as over the connect screen.
+        .background(ACABTheme.bg)
+    }
+}
+
+extension View {
+    func macUnderPinnedBanners() -> some View { modifier(MacUnderPinnedBanners()) }
+}
+
+/// A Mac sheet's two buttons, bottom right as in a Mac dialog: the quiet one on Esc, then the
+/// main one on Return. Drawn in the app's own faces (tint for the main one), not the system's
+/// push buttons, whose default button takes the Mac's accent colour and not the app's tint.
+struct MacSheetButtons: View {
+    let cancelTitle: String
+    let cancel: () -> Void
+    let defaultTitle: String
+    let defaultAction: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Spacer(minLength: 0)
+            Button(action: cancel) { face(cancelTitle, ink: ACABTheme.text, fill: ACABTheme.bg2) }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+            Button(action: defaultAction) { face(defaultTitle, ink: ACABTheme.onAccent, fill: ACABTheme.tint) }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func face(_ title: String, ink: Color, fill: Color) -> some View {
+        Text(title)
+            .font(ACABTheme.font(.body, weight: .semibold))
+            .foregroundStyle(ink)
+            .padding(.horizontal, 16)
+            .frame(minWidth: 76, minHeight: ACABTheme.hit)
+            .background(fill, in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
+            .contentShape(Rectangle())
+    }
+}
+
+/// The board under the Mac sidebar's tabs: its name as the Beacon tab's hero has it, and the
+/// link pill the Status and Beacon tabs show (LinkChip), so one rule colours all three. On a
+/// bg2 plate: the pill's ink is measured on bg and bg2, not on the sidebar's own material.
+struct MacSidebarBoardLine: View {
+    @EnvironmentObject var ble: BLEManager
+
+    var body: some View {
+        let radio = beaconRadioPresentation(connectionState: ble.connectionState,
+            sessionReady: ble.sessionReady, isReconnecting: ble.isReconnecting,
+            isDemoMode: ble.demoMode, status: ble.status,
+            combinedUpdateRunning: ble.combinedState.isRunning,
+            isRebootingForUpdate: ble.isRebootingForUpdate)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(boardHeroTitle(ble.connectedKind))
+                .font(ACABTheme.font(.subheadline, weight: .semibold))
+                .foregroundStyle(ACABTheme.text)
+                .lineLimit(1)
+            LinkChip(connected: ble.connectionState == .connected && ble.sessionReady && !ble.isReconnecting,
+                     demo: ble.demoMode, stateLabel: radio.chipLabel)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(ACABTheme.bg2, in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
+        .padding(10)
+        .accessibilityElement(children: .combine)
+    }
 }
 
 /// What inside a Mac sheet wants Esc before the sheet's Done does (macEscapeClaims).
@@ -1454,9 +1545,9 @@ extension View {
         #endif
     }
 
-    /// Hides a tab's bar on the Mac, where it sits in the window's title bar rather than inside
-    /// the tab view: in a sheet whose own segmented control picks the tab (SavedLogTabs), and
-    /// over the connect screen while MainTabView stays mounted under it. Elsewhere it does nothing.
+    /// Hides a tab view's bar or sidebar on the Mac, where they sit outside the tab's content: in
+    /// a sheet whose own segmented control picks the tab (SavedLogTabs), and over the connect
+    /// screen while MainTabView stays mounted under it. Elsewhere it does nothing.
     @ViewBuilder
     func macHidesTabBar(_ hidden: Bool = true) -> some View {
         #if targetEnvironment(macCatalyst)

@@ -37,6 +37,9 @@ struct FirstRunTourView: View {
     ]
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        macBody
+        #else
         VStack(spacing: 0) {
             HStack {
                 Kicker("SAMPLE DATA TOUR")
@@ -93,15 +96,8 @@ struct FirstRunTourView: View {
                     .font(ACABTheme.font(.body, weight: .semibold))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(ACABTheme.bg)
-                    #if targetEnvironment(macCatalyst)
-                    // A Mac button hugs its label. 190 holds the longer title, so the button
-                    // keeps one width from Next to Explore Sample Data.
-                    .padding(.horizontal, 24)
-                    .frame(minWidth: 190, minHeight: 32)
-                    #else
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
-                    #endif
                     .background(ACABTheme.tint, in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -113,7 +109,76 @@ struct FirstRunTourView: View {
         .interactiveDismissDisabled()      // dismissed only by Skip or Explore Sample Data, so a
                                            // stray swipe cannot drop a first-time sample user
                                            // mid-explanation
+        #endif
     }
+    #if targetEnvironment(macCatalyst)
+
+    /// The Mac's tour: one card at a time in a sheet its own size, the step in words where the
+    /// phone draws dots, and Skip and Next at the bottom right as in a Mac dialog. Return is Next,
+    /// Esc is Skip, and the left and right arrow keys move between the cards. Same cards, same
+    /// words. All three cards are laid out at once and one is shown, so the sheet keeps the
+    /// tallest card's height from card to card.
+    private var macBody: some View {
+        let last = sampleCards.count - 1
+        return VStack(alignment: .leading, spacing: 20) {
+            HStack {
+                Kicker("SAMPLE DATA TOUR")
+                Spacer()
+                Kicker("STEP \(page + 1) OF \(sampleCards.count)")
+            }
+            ZStack(alignment: .topLeading) {
+                ForEach(sampleCards.indices, id: \.self) { (i: Int) in
+                    macCard(sampleCards[i])
+                        .opacity(i == page ? 1 : 0)
+                        .accessibilityHidden(i != page)
+                }
+            }
+            MacSheetButtons(cancelTitle: "Skip", cancel: { dismiss() },
+                            defaultTitle: page < last ? "Next" : "Explore Sample Data",
+                            defaultAction: { if page < last { page += 1 } else { dismiss() } })
+        }
+        .padding(24)
+        .frame(width: 460)
+        // The arrow keys, as two buttons nobody sees: a shortcut needs a button to press.
+        .background {
+            Group {
+                Button("Previous card") { page = max(page - 1, 0) }
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                Button("Next card") { page = min(page + 1, last) }
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+            }
+            .buttonStyle(.plain)
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .background(ACABTheme.bg.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .interactiveDismissDisabled()
+        .presentationSizing(.fitted)
+    }
+
+    private func macCard(_ c: Card) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: c.glyph)
+                .font(.system(size: 28, weight: .regular))
+                .foregroundStyle(ACABTheme.tint)
+            Text(c.title)
+                .font(ACABTheme.font(.title2, weight: .semibold))
+                .foregroundStyle(ACABTheme.text)
+            Text(c.body)
+                .font(ACABTheme.font(.body))
+                .foregroundStyle(ACABTheme.dim)
+            if let n = c.note {
+                Text(n)
+                    .font(ACABTheme.font(.subheadline))
+                    .foregroundStyle(ACABTheme.dim)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    #endif
 
     /// Wrapped in a ScrollView so large Dynamic Type never clips a card: at accessibility
     /// sizes a page's text outgrows the fixed TabView page and was simply cut off. The inner

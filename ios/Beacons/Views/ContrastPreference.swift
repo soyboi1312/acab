@@ -75,6 +75,10 @@ struct WindowTraitApplier: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if let w = window { ContrastPreference.shared.apply(to: w) }
+            #if targetEnvironment(macCatalyst)
+            // The smallest Mac window: the sidebar beside the Log's list and details.
+            window?.windowScene?.sizeRestrictions?.minimumSize = CGSize(width: 900, height: 600)
+            #endif
         }
     }
 }

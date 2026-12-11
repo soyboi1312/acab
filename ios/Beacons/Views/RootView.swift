@@ -260,10 +260,20 @@ struct RootView: View {
         ZStack {
             ACABTheme.bg.ignoresSafeArea()
             VStack(spacing: 0) {
+                #if targetEnvironment(macCatalyst)
+                // Beside the Mac's sidebar, not above it: while the tabs show, each tab draws the
+                // banners over its own content (macUnderPinnedBanners), so the sidebar keeps the
+                // window's full height. Over the connect screen they stay here.
+                if !mainIsUsable { topBanners }
+                #else
                 topBanners
+                #endif
                 ZStack {
                     if hasMountedMain || hasUsableSession {
                         connectedContent
+                            #if targetEnvironment(macCatalyst)
+                            .environment(\.macPinnedBanners, AnyView(topBanners))
+                            #endif
                             .opacity(mainIsUsable ? 1 : 0)
                             .allowsHitTesting(mainIsUsable)
                             .accessibilityHidden(!mainIsUsable)
@@ -608,7 +618,7 @@ struct MainTabView: View {
     @EnvironmentObject var ble: BLEManager
     @State private var tab: Int
     /// RootView.mainIsUsable. False while the connect screen covers these tabs, as it does after
-    /// sample data ends: the Mac's tab bar is in the window's title bar, where that cover does
+    /// sample data ends: the Mac's sidebar is outside the tabs' content, where that cover does
     /// not reach, so it hides itself (macHidesTabBar).
     private let shown: Bool
     @State private var openDetectorsToken = 0
@@ -649,19 +659,37 @@ struct MainTabView: View {
                 openDetectorsToken += 1
                 tab = 3
             })
+                #if targetEnvironment(macCatalyst)
+                .macUnderPinnedBanners()
+                #endif
                 .tabItem { Label("Status", systemImage: "scope") }.tag(0)
                 .macHidesTabBar(!shown)
             MapTabView()
+                #if targetEnvironment(macCatalyst)
+                .macUnderPinnedBanners()
+                #endif
                 .tabItem { Label("Map", systemImage: "map.fill") }.tag(1)
                 .macHidesTabBar(!shown)
             logTab
+                #if targetEnvironment(macCatalyst)
+                .macUnderPinnedBanners()
+                #endif
                 .tabItem { Label("Log", systemImage: "list.bullet.rectangle.fill") }.tag(2)
                 .macHidesTabBar(!shown)
             DeviceView(openDetectorsToken: openDetectorsToken, openNotifyToken: openNotifyToken,
                        openLiveModeToken: openLiveModeToken, refreshToken: refreshToken)
+                #if targetEnvironment(macCatalyst)
+                .macUnderPinnedBanners()
+                #endif
                 .tabItem { Label("Beacon", systemImage: "cpu.fill") }.tag(3)   // label only; DeviceView identifier stays
                 .macHidesTabBar(!shown)
         }
+        #if targetEnvironment(macCatalyst)
+        // The Mac's tabs are a sidebar (owner, 2026-12-09), with the board under the list.
+        .tabViewStyle(.sidebarAdaptable)
+        .defaultAdaptableTabBarPlacement(.sidebar)
+        .tabViewSidebarBottomBar { MacSidebarBoardLine() }
+        #endif
         .tint(ACABTheme.tint)
         .environment(\.receivesMapFocus, shown)
         // A New dot means "arrived since you last looked at the log": advance the seen-watermark
@@ -707,7 +735,8 @@ struct MainTabView: View {
             openBeaconFocus()
         }
         #if targetEnvironment(macCatalyst)
-        // The Mac menu bar (LaunchDelegate.buildMenu), whose items stay disabled while the tabs are hidden.
+        // The Mac menu bar (LaunchDelegate.buildMenu). The items that name a tab are disabled
+        // while the tabs are hidden (MacMenuCommand.scope).
         .onReceive(NotificationCenter.default.publisher(for: MacMenu.notification)) { (note: Notification) in
             guard let command = note.object as? MacMenuCommand, let t = command.tab else { return }
             if command == .find { findToken += 1 }

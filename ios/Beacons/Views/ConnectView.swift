@@ -150,6 +150,14 @@ struct ConnectView: View {
     // while its retry scan runs, then clear this guard when the user picks a board so a new failure
     // (even with identical copy) is surfaced again.
     @State private var handledConnectHint: ConnectHint?
+    #if targetEnvironment(macCatalyst)
+    /// The scroll view's height, for where the column starts in a Mac window (body).
+    @State private var macViewportHeight: CGFloat = 0
+    /// About the column's height with nothing found yet: 470 measured with the saved-log row
+    /// (macOS 27.2, 2026-12-10), plus a remembered board's row, so a returning user's screen
+    /// still fits the smallest window.
+    private static let macIdleHeight: CGFloat = 520
+    #endif
 
     // The six things the beacon listens for, as shown in the hears panel. Network cameras
     // belong beside trackers: both are opt-in, and the copy below names them.
@@ -185,7 +193,13 @@ struct ConnectView: View {
                 // The passive statement is said ONCE on this screen, in the footnote. The hero is
                 // the wordmark and the tagline only, as the pre-redesign screen had it.
                 hero
+                    #if targetEnvironment(macCatalyst)
+                    // Where a centred idle column starts, but fixed for a window's height: the
+                    // rows a scan finds add below, and nothing above them moves under the pointer.
+                    .padding(.top, max(8, (macViewportHeight - Self.macIdleHeight) / 2))
+                    #else
                     .padding(.top, 56)
+                    #endif
                 // A SILENCE THIS APP IMPOSED LEADS EVEN THIS SCREEN. Every other home of the
                 // offer is on the Beacon screen, which RootView either has not mounted yet or
                 // keeps mounted with its opacity at zero, its hit testing off and its
@@ -221,12 +235,24 @@ struct ConnectView: View {
             // because iPhone Duo's open screen would centre a capped column across the hinge
             // (DashboardView lifts its own cap there).
             .frame(maxWidth: 640)
+            // The full width, so the bar's scroll-edge shading spans the window and not a
+            // 640-wide strip of it.
             .frame(maxWidth: .infinity)
             #endif
             // The restore offer above names this screen's kind, not the (absent) connected
             // board's; set here so its call site stays the bare call the drift needle pins.
             .environment(\.restoreOfferKind, .screen(kind))
         }
+        #if targetEnvironment(macCatalyst)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { (h: CGFloat) in
+            macViewportHeight = h
+        }
+        // File > View Saved Log… (LaunchDelegate.buildMenu), which is enabled on this screen only.
+        .onReceive(NotificationCenter.default.publisher(for: MacMenu.notification)) { (note: Notification) in
+            guard case .savedLog? = note.object as? MacMenuCommand else { return }
+            showSavedLog = true
+        }
+        #endif
         // Timed-out-empty detection. Only a scan that ran (near) the full 45s window counts:
         // a user tapping Stop Scanning early chose to stop, and showing an empty result for it
         // would be wrong.
@@ -619,6 +645,21 @@ struct ConnectView: View {
                 bluetoothGranted: btGranted))
         }
         .buttonStyle(.plain)
+        #if targetEnvironment(macCatalyst)
+        // Return starts a scan on the Mac. An unseen twin holds the key, not the button itself,
+        // so its two checks never touch a click: Return must not stop a running scan, and must
+        // not start one behind a sheet that covers this screen.
+        .background {
+            Button("Scan for Beacons") {
+                if ble.connectionState != .scanning, !MacMenu.covered { ble.startScanFromUser() }
+            }
+            .keyboardShortcut(.defaultAction)
+            .buttonStyle(.plain)
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        #endif
     }
 
     /// One tinted action row inside a cell, in the iOS list-button form (no hairline).

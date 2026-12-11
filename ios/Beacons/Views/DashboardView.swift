@@ -109,6 +109,14 @@ struct DashboardView: View {
     /// The fold as it crosses the scroll view (iPhone Duo's inner display), read on the
     /// ScrollView itself so scrolling never moves it. Nil everywhere else.
     @State private var fold = FoldLine()
+    #if targetEnvironment(macCatalyst)
+    // The Mac has no fold, but body sets fold.x there too: the middle of the page once it is
+    // macTwoColumnFloor wide, so statusLayout draws its two columns.
+    /// From this much width the Mac's Status page is two columns, and they are never wider
+    /// together than the second number.
+    private static let macTwoColumnFloor: CGFloat = 900
+    private static let macTwoColumnWidth: CGFloat = 1000
+    #endif
 
     var body: some View {
         let snapshot = dashboardSnapshot(ble.detections, now: tick, isDemoMode: ble.demoMode,
@@ -125,10 +133,25 @@ struct DashboardView: View {
                 DeferredView { statusLayout(snapshot, radio: radio, connected: connected) }
                     .padding(.horizontal, ACABTheme.pad)
                     .padding(.top, 8)
+                    #if targetEnvironment(macCatalyst)
+                    .frame(maxWidth: fold.x == nil ? 640 : Self.macTwoColumnWidth)
+                    #else
                     .frame(maxWidth: fold.x == nil ? 640 : .infinity)
+                    #endif
                     .frame(maxWidth: .infinity)
             }
+            #if targetEnvironment(macCatalyst)
+            // A wide Mac window gets iPhone Duo's two columns (statusLayout), the scope beside
+            // the readout, so the page fits the window without scrolling. The "fold" is the
+            // middle of the content, which is centred and at most macTwoColumnWidth wide.
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { (width: CGFloat) in
+                var line = FoldLine()
+                if width >= Self.macTwoColumnFloor { line.x = min(width, Self.macTwoColumnWidth) / 2 }
+                fold = line
+            }
+            #else
             .readFold(into: $fold)
+            #endif
             // Extra bottom margin ONLY at accessibility sizes, where the grown content can
             // otherwise end flush against (or under) the tab bar. Zero at default sizes so
             // the standard layout is untouched.

@@ -118,10 +118,14 @@ final class LaunchDelegate: UIResponder, UIApplicationDelegate {
         // File > Duplicate, Move, Rename… and Export As… are UIKit's document items; no documents here.
         builder.remove(menu: .document)
         builder.insertChild(inline([key("Export Shown Rows as CSV…", "e", .export)]), atStartOfMenu: .file)
+        // The connect screen's own row (ConnectView.savedLogCard), for a hand on the keyboard.
+        builder.insertChild(inline([UICommand(title: "View Saved Log…", action: #selector(macMenu(_:)),
+                                              propertyList: MacMenuCommand.savedLog.rawValue)]),
+                            atStartOfMenu: .file)
         // Edit > Find's text-view items find nothing here; ⌘F is the Log's search.
         builder.remove(menu: .find)
         builder.insertSibling(inline([key("Find in Log", "f", .find)]), afterMenu: .standardEdit)
-        // The toolbar is the tab picker, so it neither hides nor customizes.
+        // The toolbar holds the shown tab's own buttons, so it neither hides nor customizes.
         builder.remove(menu: .toolbar)
         builder.insertChild(inline([key("Status", "1", .status), key("Map", "2", .map),
                                     key("Log", "3", .log), key("Beacon", "4", .beacon),
@@ -146,27 +150,30 @@ final class LaunchDelegate: UIResponder, UIApplicationDelegate {
         return Self.macMenuAllows(raw)
     }
 
-    /// Every item but Help needs the tabs on screen; the connect screen has none of them. None
+    /// Each item works where its MacMenuCommand.scope says: most need the tabs on screen. None
     /// while a sheet, alert or save dialog covers the window: they would act on the tabs behind
     /// it, or ask for a second sheet that SwiftUI holds and shows once the first one closes.
     /// macMenu asks too, not only canPerformAction: an item pressed through accessibility
-    /// without its menu opening fired with no check at all (macOS 27.2, 2026-12-09). Every
-    /// window, not the key one, which a background app does not have.
+    /// without its menu opening fired with no check at all (macOS 27.2, 2026-12-09).
     private static func macMenuAllows(_ raw: String) -> Bool {
-        let covered = UIApplication.shared.connectedScenes.contains { scene in
-            (scene as? UIWindowScene)?.windows.contains { $0.rootViewController?.presentedViewController != nil } == true
+        guard !MacMenu.covered, let command = MacMenuCommand(rawValue: raw) else { return false }
+        switch command.scope {
+        case .always: return true
+        case .tabs: return MacMenu.tabsShown
+        // View Saved Log… is the connect screen's one item so far.
+        case .connectScreen: return !MacMenu.tabsShown && MacMenu.savedLogShown
         }
-        return !covered && (raw == MacMenuCommand.help.rawValue || MacMenu.tabsShown)
     }
     #endif
 }
 
 #if targetEnvironment(macCatalyst)
 /// What a Mac menu item asks of the window: MainTabView acts on the tab ones (find and export go
-/// on to DetectionsView), RootView on help. Posted as the object of MacMenu.notification.
+/// on to DetectionsView), RootView on help, ConnectView on savedLog. Posted as the object of
+/// MacMenu.notification.
 enum MacMenuCommand: String {
     // One case per menu item: UIKit drops a second item with the same action and value.
-    case settings, status, map, log, beacon, refresh, find, export, help
+    case settings, status, map, log, beacon, refresh, find, export, help, savedLog
 
     /// MainTabView's tag for a tab item.
     var tab: Int? {
@@ -175,7 +182,19 @@ enum MacMenuCommand: String {
         case .map: 1
         case .log, .find, .export: 2
         case .beacon, .settings, .refresh: 3
-        case .help: nil
+        case .help, .savedLog: nil
+        }
+    }
+
+    /// Where an item works: on the main tabs, on the connect screen that covers them, or both.
+    /// LaunchDelegate.macMenuAllows enforces it, for the menu's greyed items and for the action.
+    enum Scope { case tabs, connectScreen, always }
+
+    var scope: Scope {
+        switch self {
+        case .help: .always
+        case .savedLog: .connectScreen
+        case .settings, .status, .map, .log, .beacon, .refresh, .find, .export: .tabs
         }
     }
 }
@@ -184,5 +203,17 @@ enum MacMenu {
     static let notification = Notification.Name("acabMacMenu")
     /// RootView.mainIsUsable, mirrored for LaunchDelegate.canPerformAction.
     static var tabsShown = false
+    /// Does the connect screen draw its saved-log row (ConnectView.connectRows)? File > View Saved
+    /// Log… works exactly then. Never in sample data, whose store must not be exported there.
+    @MainActor static var savedLogShown: Bool {
+        !BLEManager.shared.demoMode && !BLEManager.shared.logDetections.isEmpty
+    }
+    /// Is a window under a sheet, alert or save dialog? Every window, not the key one, which a
+    /// background app does not have. The menu items ask, and Return on the connect screen.
+    @MainActor static var covered: Bool {
+        UIApplication.shared.connectedScenes.contains { scene in
+            (scene as? UIWindowScene)?.windows.contains { $0.rootViewController?.presentedViewController != nil } == true
+        }
+    }
 }
 #endif
