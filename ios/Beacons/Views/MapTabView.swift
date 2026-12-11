@@ -2244,6 +2244,12 @@ struct MapTabView: View {
                 selected = nil
                 consumePendingFocus()
             }
+            // The tabs went under the connect screen: this Map's own sheets go with them. A dossier
+            // left up over the connect screen could still post Open in Map, and with no Map
+            // receiving, the unread slot steered the next Map to open (the saved log's, or this one).
+            .onChange(of: receivesMapFocus) { (_: Bool, receives: Bool) in
+                if !receives { selected = nil; cluster = nil }
+            }
             // WATCHED exists only while at least one located row belongs to it. If an unstar or
             // eviction removes the final member, drop the lens before its chip disappears.
             .onChange(of: snapshot.counts[DeviceType.watched.category] ?? 0, initial: true) { (_: Int, count: Int) in
