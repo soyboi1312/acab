@@ -2239,9 +2239,15 @@ fun MapScreen(
                             },
                             supporting = { Kicker("NODE ${d.mac.replace(":", "").takeLast(4).uppercase()}") },
                             leading = { CatGlyph(d.type, size = 40) },
+                            // The number over its unit, as the Log row draws it (DetectionRowSignal);
+                            // silent, because the row's description already says it.
                             trailing = {
-                                Text("${d.rssi}", style = MapMemberSignalStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.End) {
+                                    Text("${d.rssi}", style = MapMemberSignalStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("dBm", style = MapMemberSignalStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             },
                             onClick = { clusterMembers = null; onSelect(d) },
                         )
@@ -2257,7 +2263,7 @@ fun MapScreen(
 private val MapCountLabelStyle = AcabTypography.labelLarge.tabular()
 private val MapHeadlineStyle = AcabTypography.bodyLarge.tabular()
 private val MapCountsLineStyle = AcabTypography.bodyMedium.tabular()
-/** A cluster member's bare signal number: the Log row's instrument face (R16, Theme.kt telemetry),
+/** A cluster member's signal number and unit: the Log row's instrument face (R16, Theme.kt telemetry),
  *  because iOS draws these members as whole DetectionRows. TWIN: iOS DetectionRow signalText and
  *  LogScreen.kt LogRowSignalStyle, the same role. */
 private val MapMemberSignalStyle = AcabTypography.labelMedium.telemetry()

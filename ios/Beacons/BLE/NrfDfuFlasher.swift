@@ -84,7 +84,11 @@ final class NrfDfuFlasher: NSObject {
         var errorDescription: String? {
             switch self {
             case .targetNotFound: return "The co-processor didn't show up in update mode. It usually recovers on its own; reconnect and try again."
+            #if targetEnvironment(macCatalyst)
+            case .ambiguousTargets: return "More than one nearby device is in update mode. Power off the other device, keep this beacon next to this Mac, and retry."
+            #else
             case .ambiguousTargets: return "More than one nearby device is in update mode. Power off the other device, keep this beacon next to the phone, and retry."
+            #endif
             case .badPackage:     return "The co-processor update package was unreadable."
             case .dfu(let m):     return m
             }

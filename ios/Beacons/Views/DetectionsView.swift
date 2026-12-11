@@ -259,6 +259,22 @@ struct DetectionsView: View {
     @State private var appliedScrollToken = 0
     @State private var listOnScreen = false
     @State private var selecting = false   // bulk-select mode
+    #if targetEnvironment(macCatalyst)
+    /// The Mac menu bar's Find in Log and Export (MainTabView bumps them), handled once per value
+    /// by the same watermark rule as DeviceView's deep-link tokens.
+    private let findToken: Int
+    private let exportToken: Int
+    @State private var handledFindToken = 0
+    @State private var handledExportToken = 0
+    @FocusState private var searchFieldFocused: Bool
+    /// A sheet around this Log whose Done also takes Esc (SavedLogTabs).
+    @Environment(\.macEscapeClaims) private var escapeClaims
+
+    init(findToken: Int = 0, exportToken: Int = 0) {
+        self.findToken = findToken
+        self.exportToken = exportToken
+    }
+    #endif
     @State private var selection: Set<String> = []   // selected Detection.id
     @State private var exportFile: ExportFile?
     @State private var exportProblem: ExportProblem?
@@ -812,6 +828,9 @@ struct DetectionsView: View {
                         placement: dynamicTypeSize.isAccessibilitySize && hSize != .regular
                             ? .navigationBarDrawer(displayMode: .always) : .automatic,
                         prompt: "Search name, MAC or vendor")
+            #if targetEnvironment(macCatalyst)
+            .searchFocused($searchFieldFocused)
+            #endif
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             // Extra bottom margin only at accessibility sizes, so grown content never ends
@@ -941,7 +960,38 @@ struct DetectionsView: View {
         .onReceive(NotificationCenter.default.publisher(for: LogFocus.notification)) { _ in
             consumeLogFocus()
         }
+        #if targetEnvironment(macCatalyst)
+        // A Mac saves the file where the user picks; the share menu has no Save.
+        .fileMover(isPresented: Binding(get: { exportFile != nil },
+                                        set: { if !$0 { exportFile = nil } }),
+                   file: exportFile?.url) { _ in }
+        // Esc in the search field. Mac Catalyst empties the field on screen but never tells
+        // SwiftUI, so the Log stayed filtered by text it no longer showed (macOS 27.2,
+        // 2026-12-09). While the field has focus this takes Esc and clears the search for real;
+        // the next Esc goes to whatever had it before (a sheet's Done).
+        .background {
+            Button("Clear Search") { searchText = ""; searchFieldFocused = false }
+                .keyboardShortcut(.cancelAction)
+                .disabled(!searchFieldFocused)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+        .onChange(of: searchFieldFocused, initial: true) { (_: Bool, focused: Bool) in
+            escapeClaims?.wrappedValue.logSearch = focused
+        }
+        .onChange(of: findToken, initial: true) { (_: Int, token: Int) in
+            guard DeviceView.shouldHandleOpenToken(token, handledWatermark: handledFindToken) else { return }
+            handledFindToken = token
+            searchFieldFocused = true
+        }
+        .onChange(of: exportToken, initial: true) { (_: Int, token: Int) in
+            guard DeviceView.shouldHandleOpenToken(token, handledWatermark: handledExportToken) else { return }
+            handledExportToken = token
+            if !ble.logDetections.isEmpty { export(.csv) }
+        }
+        #else
         .sheet(item: $exportFile) { ShareSheet(items: [$0.url]) }
+        #endif
         .alert(item: $exportProblem) { problem in
             Alert(title: Text(problem.title), message: Text(problem.message),
                   dismissButton: .default(Text("OK")))

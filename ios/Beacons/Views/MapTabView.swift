@@ -6,13 +6,21 @@ import os
 /// One-shot handoff from a detection dossier's location thumbnail to the full map tab.
 /// The tap stashes the coordinate here and posts the notification; MainTabView (or, with no
 /// board, ConnectView's SavedLogTabs) switches tabs on it and MapTabView consumes the slot
-/// exactly once (onAppear when the tab was cold, the notification when it is already alive). A static slot rather than the
-/// UserDefaults channel the Live Activity deep link uses: this handoff never outlives
-/// the session, and a stale persisted coordinate must not hijack a later launch's
-/// first map open.
+/// exactly once (onAppear when the tab was cold, the notification when it is already alive).
+/// A MainTabView left mounted under the connect screen ignores it (receivesMapFocus): it
+/// subscribed first, so it took the saved log's coordinate and the saved Map opened on the
+/// whole log instead. A static slot rather than the UserDefaults channel the Live Activity
+/// deep link uses: this handoff never outlives the session, and a stale persisted coordinate
+/// must not hijack a later launch's first map open.
 enum MapFocus {
     static var pending: CLLocationCoordinate2D?
     static let notification = Notification.Name("acabFocusMap")
+}
+
+extension EnvironmentValues {
+    /// False for MainTabView's tabs while the connect screen covers them (MainTabView(shown:)):
+    /// MapFocus is then the saved log's.
+    @Entry var receivesMapFocus = true
 }
 
 /// Resolve the coordinate a detection surface should present. Remote ID owns a drone's subject
@@ -818,6 +826,12 @@ struct MapTabView: View {
         center: CLLocationCoordinate2D(latitude: 32.7157, longitude: -117.1611),   // San Diego
         span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08))
     @State private var selected: Detection?
+    /// False while this Map is MainTabView's, hidden under the connect screen (MapFocus).
+    @Environment(\.receivesMapFocus) private var receivesMapFocus
+    #if targetEnvironment(macCatalyst)
+    /// A sheet around this tab whose own Esc must wait while the details pane is open (SavedLogTabs).
+    @Environment(\.macEscapeClaims) private var escapeClaims
+    #endif
     @State private var cluster: Cluster?         // tapped multi-member bubble (drives the picker sheet)
     @State private var showALPRInfo = false      // tapped a known-ALPR dot: show the shared credit callout (one overlay, never a per-dot popover)
     @State private var tappedALPRMaker = ""      // the maker of the last-tapped dot ("" = unknown), shown in that callout
@@ -918,10 +932,21 @@ struct MapTabView: View {
         Binding(get: { historyScope }, set: { historyScopeRaw = $0.rawValue })
     }
 
+    /// A selection's dossier shows in a pane on this screen, not a sheet or inspector: iPhone
+    /// Duo's located pane, or the Mac's pane beside the map (mapLayout).
+    private var dossierInPane: Bool {
+        #if targetEnvironment(macCatalyst)
+        true
+        #else
+        fold.x != nil
+        #endif
+    }
+
     /// The located pane's width while it is on screen (the fold's x), nil while it is not
-    /// (`mapShowsLocatedPane`). `fold.x` alone still means "a fold splits this tab": the dossier
-    /// presentation, the bar's close button and the selection ring key on that, and stay right
-    /// because a selection always brings the pane back.
+    /// (`mapShowsLocatedPane`). `fold.x` alone still means "a fold splits this tab":
+    /// DossierPresentation's inPane keys on that, and the bar's close button and the selection
+    /// ring on dossierInPane (fold.x, or always on the Mac). Both stay right because a selection
+    /// always brings the pane back.
     private var paneX: CGFloat? {
         mapShowsLocatedPane(fold: fold.x != nil, fullScreen: mapFullScreen,
                             dossierOpen: selected != nil) ? fold.x : nil
@@ -1872,17 +1897,27 @@ struct MapTabView: View {
             // launch from 21% to 23% of 1 MiB (iPhone 17 Pro, iOS 27.0 simulator, 2026-11-03;
             // see DeferredView in Components.swift).
             DeferredView { mapRegion(snap) }
+            #if targetEnvironment(macCatalyst)
+            // The Mac: a tapped pin's dossier in a trailing pane, embedded as the Log's two-pane
+            // shows it, closed by the bar's xmark or Esc (mapBarButtons). See DossierPresentation.
+            if let d = selected {
+                Divider()
+                DeferredView { DetectionDetailView(detection: d, embedded: true).id(d.id) }
+                    .frame(width: 400)
+                    .background(ACABTheme.bg)
+            }
+            #endif
         }
         .readFold(into: $fold)
         .background(VerticalBarProbe(present: $hasVerticalBar))
         .background(ACABTheme.bg.ignoresSafeArea())
         // The header row holds the title alone: layers and locate float on the map (the floating
         // stack), so TabHeader draws no trailing items. Under iPhone Duo's vertical bar they
-        // join the bar instead (mapBarButtons), with the located pane's close button. The inline
+        // join the bar instead (mapBarButtons), with the dossier pane's close button (iPhone Duo, the Mac). The inline
         // bar gives the map back the large title's height. At accessibility sizes the system bar
         // stays inline: a large title alone costs the map about 100pt there.
         .tabHeader("Map", accessibilityTitleMode: .inline,
-                   showsTrailing: hasVerticalBar || (fold.x != nil && selected != nil)) { mapBarButtons }
+                   showsTrailing: hasVerticalBar || (dossierInPane && selected != nil)) { mapBarButtons }
     }
 
     private func mapRegion(_ snap: MapSnapshot) -> some View {
@@ -2046,12 +2081,14 @@ struct MapTabView: View {
 
     /// iPhone Duo: the floating buttons as toolbar image items, which the system stacks in its
     /// vertical bar (design 1c), with the located pane's close button first while a dossier is
-    /// open there (the HIG puts Close first). The same actions, names and values as the floating
+    /// open there (the HIG puts Close first). On the Mac the close button of the pane beside the
+    /// map (dossierInPane) is the header's only trailing item, and takes Esc. The same actions, names and values as the floating
     /// buttons; the legend's download state is spoken, not badged.
     @ViewBuilder
     private var mapBarButtons: some View {
-        if fold.x != nil && selected != nil {
+        if dossierInPane && selected != nil {
             Button { selected = nil } label: { Image(systemName: "xmark") }
+                .macCancelShortcut()
                 .accessibilityLabel("close details")
         }
         if hasVerticalBar {
@@ -2073,9 +2110,9 @@ struct MapTabView: View {
     private var mapPresented: some View {
         mapLayout
             // T5: regular width shows the tapped dossier in a trailing inspector (pin stays
-            // visible); compact, and the Mac (DossierPresentation.usesInspector), keep the sheet.
-            // Exactly one is active per size class.
-            // iPhone Duo's located pane shows the dossier itself, so neither opens there.
+            // visible); compact keeps the sheet. Exactly one is active per size class.
+            // iPhone Duo's located pane, and the Mac's pane beside the map (mapLayout), show the
+            // dossier themselves, so neither opens there.
             .modifier(DossierPresentation(selected: $selected, regular: hSize == .regular,
                                           inPane: fold.x != nil))
             // iPhone Duo's hinge moved a step (HingeMove): the app may be about to move to the
@@ -2083,12 +2120,12 @@ struct MapTabView: View {
             .onHingeMove(takeBackCamera)
             // P2-4: the compact sheet opens at the medium detent; pan the tapped pin into the
             // strip it leaves uncovered (a pin near the map's bottom edge would otherwise sit
-            // under the sheet). The inspector on regular width never covers the map, and the
-            // Mac's sheet is a centred modal with no uncovered strip to pan into.
+            // under the sheet). The inspector on regular width never covers the map, nor does the
+            // Mac's pane beside it.
             .onChange(of: selected?.id) { (old: String?, _: String?) in
-                // The located pane's ring follows the selection (map(_:) reads it); the render
+                // The pane's ring follows the selection (map(_:) reads it); the render
                 // gate redraws the pins on a revision bump only.
-                if fold.x != nil { bumpMapRenderRevision() }
+                if dossierInPane { bumpMapRenderRevision() }
                 // A pin tapped on the full-screen map brings the pane back for its dossier
                 // (paneX), and the map narrows to the trailing half: centre the pin there.
                 // Only from no selection: with a dossier already open the pane is on screen,
@@ -2129,7 +2166,7 @@ struct MapTabView: View {
                 // Location is optional for pairing. Ask only when the user opens the one
                 // surface that needs observer coordinates; existing grants simply resume fixes.
                 if !ble.demoMode { ble.requestLocationAccessIfNeeded() }
-                if MapFocus.pending != nil {
+                if receivesMapFocus, MapFocus.pending != nil {
                     consumePendingFocus()
                 } else {
                     installFreshSnapshot()
@@ -2185,6 +2222,7 @@ struct MapTabView: View {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: MapFocus.notification)) { _ in
+                guard receivesMapFocus else { return }
                 selected = nil
                 consumePendingFocus()
             }
@@ -2260,7 +2298,14 @@ struct MapTabView: View {
     }
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
         NavigationStack { mapContentHooks }
+            .onChange(of: selected != nil, initial: true) { (_: Bool, open: Bool) in
+                escapeClaims?.wrappedValue.mapPane = open
+            }
+        #else
+        NavigationStack { mapContentHooks }
+        #endif
     }
 
     /// What the demo re-fit watches: the six seeded rows while the tour is running, and a
@@ -2375,8 +2420,8 @@ struct MapTabView: View {
     }
 
     private func map(_ snap: MapSnapshot) -> some View {
-        // The located pane's selection, ringed on its pin (iPhone Duo only; nil elsewhere).
-        let ringID = fold.x != nil ? selected?.id : nil
+        // The pane's selection, ringed on its pin (iPhone Duo and the Mac; nil elsewhere).
+        let ringID = dossierInPane ? selected?.id : nil
         return Map(position: $camera) {
             UserAnnotation()                       // the phone's live position
             // Known ALPR cameras (default-on reference layer), drawn UNDER the live pins so a
@@ -3101,11 +3146,13 @@ struct MapTabView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { showMapOptions = false }
+                        .macCancelShortcut()
                 }
             }
         }
         .tint(ACABTheme.tint)
         .preferredColorScheme(.dark)
+        .macWindowSheet(maxWidth: 640)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(ACABTheme.bg)
@@ -3985,8 +4032,8 @@ struct MapTabView: View {
 
 /// T5: on regular width the tapped dossier rides in a trailing `.inspector` (the map + pin
 /// stay on screen); on compact it is a `.sheet` that opens at the medium detent, so the pin
-/// stays on screen there too. The Mac always takes the sheet (`usesInspector`). Only one is
-/// ever active.
+/// stays on screen there too. The Mac takes neither: MapTabView.mapLayout shows the dossier in
+/// a pane beside the map. Only one is ever active.
 /// SwiftUI ships only `inspector(isPresented:)`, so presentation is derived from the item.
 /// Both arms carry a NavigationStack and a Done item (C12); the dossier supplies its own inline
 /// title. The sheet pins its background to bg (a sheet runs at the elevated interface level).
@@ -4038,19 +4085,12 @@ private struct DossierPresentation: ViewModifier {
     var inPane = false
     @EnvironmentObject private var ble: BLEManager
 
-    /// The inspector arm, never on the Mac: there `.inspector`'s split-view container moved the
-    /// window's tab bar about 150pt right of centre every time the Map was entered from another
-    /// tab, as if the bar were centred over the space right of a hidden ~300pt leading column
-    /// (Mac Catalyst Dev build, macOS 27.2.1, 2026-12-07; the Map opened at launch stayed centred,
-    /// and with this arm off the bar stayed centred on every switch). The Mac takes the sheet
-    /// arm, a centred panel with Done.
-    private var usesInspector: Bool {
-        #if targetEnvironment(macCatalyst)
-        false
-        #else
-        regular
-        #endif
-    }
+    /// The inspector arm. Never reached on the Mac (body): there `.inspector`'s split-view
+    /// container moved the window's tab bar about 150pt right of centre every time the Map was
+    /// entered from another tab, as if the bar were centred over the space right of a hidden
+    /// ~300pt leading column (Mac Catalyst Dev build, macOS 27.2.1, 2026-12-07; the Map opened at
+    /// launch stayed centred, and with this arm off the bar stayed centred on every switch).
+    private var usesInspector: Bool { regular }
 
     private func dossier(_ d: Detection) -> some View {
         NavigationStack {
@@ -4066,6 +4106,11 @@ private struct DossierPresentation: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        // The Mac: MapTabView.mapLayout shows the dossier in a pane beside the map (no inspector,
+        // see usesInspector; a sheet would cover the map it belongs to).
+        content
+        #else
         if usesInspector {
             content.inspector(isPresented: Binding(
                 get: { selected != nil && !inPane },
@@ -4094,6 +4139,7 @@ private struct DossierPresentation: ViewModifier {
                     .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             }
         }
+        #endif
     }
 }
 
@@ -4730,10 +4776,12 @@ private struct ClusterListSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .macCancelShortcut()
                 }
             }
         }
         .preferredColorScheme(.dark)
+        .macWindowSheet(maxWidth: 640)
         .presentationBackground(ACABTheme.bg)
     }
 }

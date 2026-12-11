@@ -16,7 +16,7 @@ struct FirstRunTourView: View {
     }
 
     #if targetEnvironment(macCatalyst)
-    private static let followHitBody = "tap a category on Status to open its filtered Log, tap a row for the full details, and use Map to see where this Mac heard each example."
+    private static let followHitBody = "click a category on Status to open its filtered Log, click a row for the full details, and use Map to see where this Mac heard each example."
     #else
     private static let followHitBody = "tap a category on Status to open its filtered Log, tap a row for the full details, and use Map to see where your phone heard each example."
     #endif
@@ -46,6 +46,7 @@ struct FirstRunTourView: View {
                 // FirstRunTour.kt FirstRunTourOverlay's Skip TextButton, labelLarge in
                 // onSurfaceVariant.
                 Button("Skip") { dismiss() }
+                    .macCancelShortcut()
                     .font(ACABTheme.font(.body, weight: .semibold))
                     .foregroundStyle(ACABTheme.dim)
                     .frame(minWidth: 44, minHeight: 44)

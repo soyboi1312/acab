@@ -257,14 +257,15 @@ private struct DossierChrome: ViewModifier {
     }
 }
 
-/// Full detection detail: pushed from Status and the Log, embedded in the iPad Log's second pane,
-/// and inside the Map's sheet or inspector. An inset-grouped List in the C12 panel order, under
+/// Full detection detail: pushed from Status and the Log, embedded in the iPad Log's second pane
+/// and the Map's pane (iPhone Duo's located pane, the Mac's pane beside the map), and inside the
+/// Map's sheet or inspector. An inset-grouped List in the C12 panel order, under
 /// the system navigation bar.
 struct DetectionDetailView: View {
     let detection: Detection
-    /// True when hosted persistently in a two-pane (T3 iPad Log). Then we must NOT hide the
-    /// tab bar (that would trap the user in the Log tab), it sets no navigation title (it would
-    /// replace the Log root's), and there is no back to show.
+    /// True when hosted persistently in a pane (T3 iPad Log, MapTabView's). Then we must NOT
+    /// hide the tab bar (that would trap the user in the tab), it sets no navigation title (it
+    /// would replace the host root's "Log" or "Map"), and there is no back to show.
     var embedded: Bool = false
     /// The dossier's reading width on regular width: the iPad Log's two-pane caps the embedded
     /// dossier at this (DetectionsView.detailPane), and a pushed one caps itself the same way
@@ -1392,9 +1393,10 @@ struct DetectionDetailView: View {
     private func openInMap(_ coord: CLLocationCoordinate2D) {
         MapFocus.pending = coord
         NotificationCenter.default.post(name: MapFocus.notification, object: nil)
-        // Sheets and pushes close here. The embedded two-pane has no dismissal and
-        // needs none: switching to the Map tab is itself the close.
-        dismiss()
+        // Sheets and pushes close here. An embedded pane has no dismissal and needs none:
+        // switching to the Map tab, or the Map clearing its selection, is itself the close. Its
+        // dismiss is the host's: inside the saved log's sheet it would close the whole sheet.
+        if !embedded { dismiss() }
     }
 
     // MARK: Seen with you

@@ -291,16 +291,19 @@ def _faq_case_drift(faq):
     """The questions and support row titles in `faq` (the parsed JSON) that break the sentence-case
     rule, each as one message. A question starts with a capital, and so does every sentence inside
     it (a lowercase letter after '. ', '? ' or '! ' is the miss); a support row title starts with a
-    capital. Answers are not read: they stay lowercase-first on purpose."""
+    capital. A question's Mac wording (qMac, read only by the Mac app) is held to the same rule.
+    Answers are not read: they stay lowercase-first on purpose."""
     bad = []
     for sec in faq.get("sections", []):
         for q in sec.get("questions", []):
-            text = q.get("q", "")
-            if not text[:1].isupper():
-                bad.append(f"question '{text}' does not start with a capital")
-            inner = re.search(r"[.?!] ([a-z])", text)
-            if inner:
-                bad.append(f"question '{text}' starts a sentence in lowercase at '{inner.group(0)}'")
+            for text in (q.get("q", ""), q.get("qMac")):
+                if text is None:
+                    continue
+                if not text[:1].isupper():
+                    bad.append(f"question '{text}' does not start with a capital")
+                inner = re.search(r"[.?!] ([a-z])", text)
+                if inner:
+                    bad.append(f"question '{text}' starts a sentence in lowercase at '{inner.group(0)}'")
     for row in faq.get("support", []):
         title = row.get("title", "")
         if not title[:1].isupper():
@@ -2367,6 +2370,20 @@ _FAQ_DESERT_PROMISES = (
                " tap it. the offer stays after app restarts. it moves to the top of the Beacon tab"
                " when board controls are unavailable, and to the connect screen when the app is"
                " scanning for a beacon again, so you can tap it with the beacon off or not"
+               " connected.")),
+    # The Mac reads its own wording of the same answer (aMac): the same promise, said for a Mac.
+    ("the Mac's desert-mode answer makes the same promise",
+     re.escape("desert mode sets the board to silent while it runs. turning desert mode off"
+               " yourself restores your previous alert mode, unless you picked a mode by hand"
+               " (including silent) while desert mode was running. when the board ends desert"
+               " mode on its own (after a USB reflash that erases the board, on an older board,"
+               " or because another paired device ended it), the app doesn't change your alert"
+               " mode. if this Mac saved a mode when desert mode started, the app offers to"
+               " restore it: a Restore Alerts control appears on the desert card under Beacon,"
+               " and under alerts when that section is shown. nothing changes until you click"
+               " it. the offer stays after app restarts. it moves to the top of the Beacon tab"
+               " when board controls are unavailable, and to the connect screen when the app is"
+               " scanning for a beacon again, so you can click it with the beacon off or not"
                " connected.")),
 )
 

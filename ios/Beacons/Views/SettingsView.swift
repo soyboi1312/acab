@@ -590,6 +590,9 @@ struct DeviceView: View {
     @State private var handledDetectorsToken = 0
     @State private var handledNotifyToken = 0
     @State private var handledLiveModeToken = 0
+    /// The Mac menu bar's Refresh Beacon Status (⌘R), bumped by MainTabView; 0 everywhere else.
+    private let refreshToken: Int
+    @State private var handledRefreshToken = 0
     /// The promoted firmware banner's inline disclosure, the one fold left on this tab.
     @State private var firmwareBannerOpen = false
     // Regular width lays the rows out in two columns (BOARD, THIS <IDIOM>); compact is one
@@ -606,7 +609,8 @@ struct DeviceView: View {
     @State private var refreshAngle = 0.0
 
     init(openDetectorsToken: Int = 0, openNotifyToken: Int = 0, openLiveModeToken: Int = 0,
-         initialSegment: BeaconSegment? = nil) {
+         refreshToken: Int = 0, initialSegment: BeaconSegment? = nil) {
+        self.refreshToken = refreshToken
         self.openDetectorsToken = openDetectorsToken
         self.openNotifyToken = openNotifyToken
         self.openLiveModeToken = openLiveModeToken
@@ -787,6 +791,11 @@ struct DeviceView: View {
                 .rotationEffect(.degrees(refreshAngle))
         }
         .disabled(!canRefreshBoardStatus || (refreshSpinning && reduceMotion))
+        .onChange(of: refreshToken, initial: true) { (_: Int, token: Int) in
+            guard Self.shouldHandleOpenToken(token, handledWatermark: handledRefreshToken) else { return }
+            handledRefreshToken = token
+            if canRefreshBoardStatus { refreshBoardStatus() }
+        }
         .accessibilityLabel("Refresh device status")
         .accessibilityValue(refreshSpinning ? "Refreshing" : "")
         .accessibilityHint(canRefreshBoardStatus
@@ -2264,9 +2273,15 @@ struct DeviceView: View {
         // PARTIAL means "some leg didn't land", and which leg depends on the run. A co-processor-only
         // run that fails never touched the board, so it must not claim the board was updated.
         case .partial:
+            #if targetEnvironment(macCatalyst)
+            return ble.combinedS3Updated
+                ? "Board updated. Second radio update didn't finish. Click to finish the second radio, or dismiss; the button re-offers it on its own once the co-processor reports in."
+                : "Second radio update didn't finish. The board firmware is unchanged and still working. Click to try the second radio again, or dismiss; the button re-offers it on its own once the co-processor reports in."
+            #else
             return ble.combinedS3Updated
                 ? "Board updated. Second radio update didn't finish. Tap to finish the second radio, or dismiss - the button re-offers it on its own once the co-processor reports in."
                 : "Second radio update didn't finish. The board firmware is unchanged and still working. Tap to try the second radio again, or dismiss - the button re-offers it on its own once the co-processor reports in."
+            #endif
         case .done:          return ble.combinedNotice ?? "Your beacon is up to date."
         default:             return ble.combinedNotice
         }
@@ -2927,9 +2942,16 @@ struct DeviceView: View {
                 }
             }
 
+            #if targetEnvironment(macCatalyst)
+            // A Mac doesn't buzz.
+            Text("The same device won't notify again for ten minutes, so one camera can't keep interrupting you. Muted devices never notify at all.")
+                .font(ACABTheme.font(.caption2, tabular: true)).foregroundStyle(ACABTheme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+            #else
             Text("The same device won't notify again for ten minutes, so one camera can't keep buzzing you. Muted devices never notify at all.")
                 .font(ACABTheme.font(.caption2, tabular: true)).foregroundStyle(ACABTheme.faint)
                 .fixedSize(horizontal: false, vertical: true)
+            #endif
             #if targetEnvironment(macCatalyst)
             // On the phone this switch sits on the Live Mode card (driveModeCard), which the Mac
             // does not have. Its alert half still applies here (DetectionNotifier.alertText), so

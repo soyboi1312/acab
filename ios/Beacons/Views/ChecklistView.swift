@@ -208,10 +208,12 @@ struct ChecklistView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { close(onNotNow) }
+                        .macCancelShortcut()
                 }
             }
         }
         .preferredColorScheme(.dark)
+        .macWindowSheet(maxWidth: 720)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(ACABTheme.bg)

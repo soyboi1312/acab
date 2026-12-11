@@ -101,6 +101,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -1630,8 +1631,8 @@ internal fun logRowStateDescription(selectMode: Boolean, checked: Boolean, muted
     else -> (if (checked) "Selected" else "Not selected") + ", muted, history retained"
 }
 
-/** One log row: glyph, the provenance overline, name, subtitle and confidence, the bare signal
- *  number, chevron. Tap opens the dossier, or toggles the check in select mode. The outer node is
+/** One log row: glyph, the provenance overline, name, subtitle and confidence, the signal over
+ *  its unit, chevron. Tap opens the dossier, or toggles the check in select mode. The outer node is
  *  clickable, or toggleable as a checkbox in select mode ([logRowStateDescription]), so TalkBack
  *  reads the parts as one, in drawing order. From [DETECTION_ROW_STACK_FONT_SCALE] up it draws
  *  [StackedDetectionRow] instead. */
@@ -1806,14 +1807,17 @@ private fun ConfidenceText(pct: Int) {
 internal fun detectionRowSubtitle(d: Detection): String =
     if (d.hasName) "${d.type.inlineLabel} · ${d.methodLabel}" else "${d.sourceLabel} · ${d.methodLabel}"
 
-/** The bare RSSI number, trailing: ASCII hyphen, no unit drawn, mono digits (all one width); the
- *  unit is spoken. TWIN: the iOS DetectionRow signal text, same spoken label. */
+/** The RSSI number, trailing (ASCII hyphen, mono digits, all one width), over its unit, stacked as
+ *  the Status nearest card does so the unit takes no width from the name. TWIN: the iOS
+ *  DetectionRow signal text, same spoken label. */
 @Composable
 private fun DetectionRowSignal(d: Detection, modifier: Modifier = Modifier) {
-    Text("${d.rssi}", style = LogRowSignalStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-        modifier = modifier.semantics {
-            contentDescription = "Signal strength ${d.rssi} decibels relative to one milliwatt"
-        })
+    Column(modifier.clearAndSetSemantics {
+        contentDescription = "Signal strength ${d.rssi} decibels relative to one milliwatt"
+    }, horizontalAlignment = Alignment.End) {
+        Text("${d.rssi}", style = LogRowSignalStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text("dBm", style = LogRowSignalStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
 }
 
 /** Pure: whether a Log row draws its disclosure chevron. Only outside select mode: there the

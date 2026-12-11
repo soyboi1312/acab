@@ -782,7 +782,11 @@ extension BLEManager {
                     self.otaStopStall()
                     self.otaSession = nil
                     self.otaWriteControl(["abort": true])
+                    #if targetEnvironment(macCatalyst)
+                    self.otaState = .failed(reason: "The update stalled with no progress from the board. Keep this Mac next to it and try again.")
+                    #else
                     self.otaState = .failed(reason: "The update stalled with no progress from the board. Keep the phone next to it and try again.")
+                    #endif
                 }
             }
         }

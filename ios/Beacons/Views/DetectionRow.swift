@@ -141,13 +141,18 @@ struct DetectionRow: View {
         }
     }
 
-    /// The bare signal number (Int's description uses the ASCII hyphen-minus); the unit is spoken.
+    /// The signal number (Int's description uses the ASCII hyphen-minus) over its unit, stacked as
+    /// the Status nearest card does (DashboardView.nearestSignal) so the unit takes no width from
+    /// the name. TWIN: Android DetectionRowSignal, same spoken label.
     private var signalText: some View {
-        Text("\(d.rssi)")
-            .font(ACABTheme.telemetry(.subheadline, weight: .regular))
-            .foregroundStyle(ACABTheme.dim)
-            .fixedSize()
-            .accessibilityLabel("Signal strength \(d.rssi) decibels relative to one milliwatt")
+        VStack(alignment: .trailing, spacing: 0) {
+            Text("\(d.rssi)").font(ACABTheme.telemetry(.subheadline, weight: .regular))
+            Text("dBm").font(ACABTheme.telemetry(.caption, weight: .regular))
+        }
+        .foregroundStyle(ACABTheme.dim)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Signal strength \(d.rssi) decibels relative to one milliwatt")
     }
 
     /// The named row leads with DeviceType.inlineLabel ("ALPR camera", "body cam", "network

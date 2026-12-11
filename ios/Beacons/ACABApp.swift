@@ -70,6 +70,9 @@ struct ACABApp: App {
                 #if targetEnvironment(macCatalyst) && BLE_TRACE
                 .sheet(isPresented: $showUSBConsole) { USBConsoleView().preferredColorScheme(.dark) }
                 #endif
+                // The Mac's sheets take the window's size (macWindowSheet). Last, so every sheet
+                // above, the USB Console's included, is inside it.
+                .macWindowSizeReader()
         }
         #if targetEnvironment(macCatalyst) && BLE_TRACE
         // Beacons Dev on the Mac only: a read-only view of a plugged-in board's USB serial port.
@@ -87,10 +90,99 @@ struct ACABApp: App {
 /// the Bluetooth links it kept (BLEManager.willRestoreState), it hands them only to a central
 /// created while the app launches, and drops them if none checks in within 15 s; the
 /// @StateObject above is built only when SwiftUI gets to the scene.
-final class LaunchDelegate: NSObject, UIApplicationDelegate {
+/// A UIResponder, as UIKit's own app delegates are: it shapes the Mac menu bar, and as the last
+/// responder in the chain it handles that menu bar's own items.
+final class LaunchDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         _ = BLEManager.shared
         return true
     }
+
+    #if targetEnvironment(macCatalyst)
+    /// The Mac menu bar. UIKit, not SwiftUI's .commands: on Mac Catalyst a CommandGroup placed at
+    /// importExport, newItem or textEditing never shows (macOS 27.2, 2026-12-09).
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .main else { return }
+        func key(_ title: String, _ input: String, _ command: MacMenuCommand,
+                 _ flags: UIKeyModifierFlags = .command) -> UIKeyCommand {
+            UIKeyCommand(title: title, action: #selector(macMenu(_:)), input: input,
+                         modifierFlags: flags, propertyList: command.rawValue)
+        }
+        func inline(_ children: [UIMenuElement]) -> UIMenu {
+            UIMenu(options: .displayInline, children: children)
+        }
+        // The Beacon tab holds the board's settings and this Mac's, side by side.
+        builder.insertSibling(inline([key("Settings…", ",", .settings)]), afterMenu: .about)
+        // File > Duplicate, Move, Rename… and Export As… are UIKit's document items; no documents here.
+        builder.remove(menu: .document)
+        builder.insertChild(inline([key("Export Shown Rows as CSV…", "e", .export)]), atStartOfMenu: .file)
+        // Edit > Find's text-view items find nothing here; ⌘F is the Log's search.
+        builder.remove(menu: .find)
+        builder.insertSibling(inline([key("Find in Log", "f", .find)]), afterMenu: .standardEdit)
+        // The toolbar is the tab picker, so it neither hides nor customizes.
+        builder.remove(menu: .toolbar)
+        builder.insertChild(inline([key("Status", "1", .status), key("Map", "2", .map),
+                                    key("Log", "3", .log), key("Beacon", "4", .beacon),
+                                    inline([key("Refresh Beacon Status", "r", .refresh)])]),
+                            atStartOfMenu: .view)
+        // No ⌘?: macOS keeps ⇧⌘/ for the Help menu's own search, and Catalyst shows no ⌘? here.
+        builder.replaceChildren(ofMenu: .help) { _ in
+            [UICommand(title: "Beacons Help", action: #selector(macMenu(_:)),
+                       propertyList: MacMenuCommand.help.rawValue)]
+        }
+    }
+
+    @objc func macMenu(_ sender: UICommand) {
+        guard let raw = sender.propertyList as? String, Self.macMenuAllows(raw),
+              let command = MacMenuCommand(rawValue: raw) else { return }
+        NotificationCenter.default.post(name: MacMenu.notification, object: command)
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        guard action == #selector(macMenu(_:)) else { return super.canPerformAction(action, withSender: sender) }
+        guard let raw = (sender as? UICommand)?.propertyList as? String else { return false }
+        return Self.macMenuAllows(raw)
+    }
+
+    /// Every item but Help needs the tabs on screen; the connect screen has none of them. None
+    /// while a sheet, alert or save dialog covers the window: they would act on the tabs behind
+    /// it, or ask for a second sheet that SwiftUI holds and shows once the first one closes.
+    /// macMenu asks too, not only canPerformAction: an item pressed through accessibility
+    /// without its menu opening fired with no check at all (macOS 27.2, 2026-12-09). Every
+    /// window, not the key one, which a background app does not have.
+    private static func macMenuAllows(_ raw: String) -> Bool {
+        let covered = UIApplication.shared.connectedScenes.contains { scene in
+            (scene as? UIWindowScene)?.windows.contains { $0.rootViewController?.presentedViewController != nil } == true
+        }
+        return !covered && (raw == MacMenuCommand.help.rawValue || MacMenu.tabsShown)
+    }
+    #endif
 }
+
+#if targetEnvironment(macCatalyst)
+/// What a Mac menu item asks of the window: MainTabView acts on the tab ones (find and export go
+/// on to DetectionsView), RootView on help. Posted as the object of MacMenu.notification.
+enum MacMenuCommand: String {
+    // One case per menu item: UIKit drops a second item with the same action and value.
+    case settings, status, map, log, beacon, refresh, find, export, help
+
+    /// MainTabView's tag for a tab item.
+    var tab: Int? {
+        switch self {
+        case .status: 0
+        case .map: 1
+        case .log, .find, .export: 2
+        case .beacon, .settings, .refresh: 3
+        case .help: nil
+        }
+    }
+}
+
+enum MacMenu {
+    static let notification = Notification.Name("acabMacMenu")
+    /// RootView.mainIsUsable, mirrored for LaunchDelegate.canPerformAction.
+    static var tabsShown = false
+}
+#endif

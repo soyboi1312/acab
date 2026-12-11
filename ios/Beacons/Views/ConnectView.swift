@@ -52,7 +52,7 @@ enum ConnectCopy {
     static let looking = "looking for your {noun}\u{2026}"
     static let noneFound = "no {plural} found. make sure your {noun} is powered on and nearby, then scan again."
     #if targetEnvironment(macCatalyst)
-    static let securePairingNote = "tap your {noun}, then accept {os_pairing_request} if it appears. pairing encrypts the detection link to this Mac."
+    static let securePairingNote = "click your {noun}, then accept {os_pairing_request} if it appears. pairing encrypts the detection link to this Mac."
     #else
     static let securePairingNote = "tap your {noun}, then accept {os_pairing_request} if it appears. pairing encrypts the detection link to this phone."
     #endif
@@ -106,7 +106,11 @@ func boardPickerRowTitle(_ entry: BoardPickerEntry) -> String {
 /// attempt, and CoreBluetooth completes it for a bonded board that is on and in range whether or
 /// not it is advertising the service UUID.
 func boardPickerRowSubtitle(_ entry: BoardPickerEntry) -> String {
+    #if targetEnvironment(macCatalyst)
+    guard entry.isRemembered else { return "click to pair securely" }
+    #else
     guard entry.isRemembered else { return "tap to pair securely" }
+    #endif
     return RememberedBoardCopy.subtitle(hasSignal: entry.rssi != nil)
 }
 
@@ -212,6 +216,13 @@ struct ConnectView: View {
             }
             .padding(.horizontal, ACABTheme.pad)
             .padding(.bottom, 8)
+            #if targetEnvironment(macCatalyst)
+            // A Mac window is wide: keep the buttons and rows to Help's reading width. Mac only,
+            // because iPhone Duo's open screen would centre a capped column across the hinge
+            // (DashboardView lifts its own cap there).
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+            #endif
             // The restore offer above names this screen's kind, not the (absent) connected
             // board's; set here so its call site stays the bare call the drift needle pins.
             .environment(\.restoreOfferKind, .screen(kind))
@@ -833,6 +844,9 @@ struct ConnectView: View {
                     .transition(.opacity)
             }
         }
+        // The panel lands at full size and fades in while the rows below slide down; clipped to
+        // the group's animated height, it never draws over them.
+        .clipped()
     }
 
     /// Everything that is not the fork, as one grouped cell: saved log, what the beacon can hear,
@@ -956,18 +970,61 @@ struct ConnectView: View {
 }
 
 /// The board-less saved log: the Log and a Map of the same store, in MainTabView's order and with
-/// its labels. MainTabView isn't mounted while disconnected, so without this Map a dossier's Open
-/// in Map would have nowhere in the app to land and would park a stale MapFocus coordinate that
-/// hijacks a later connect's first map open. TWIN: android AcabApp.kt SavedLogScreen.
+/// its labels (on the Mac, a segmented control and Done in place of the tab bar). While
+/// disconnected, MainTabView is either not mounted or hidden under the connect screen
+/// (RootView.hasMountedMain), so without this Map a dossier's Open in Map would have nowhere
+/// visible to land and would park a stale MapFocus coordinate that hijacks a later connect's
+/// first map open. TWIN: android AcabApp.kt SavedLogScreen.
 private struct SavedLogTabs: View {
     @State private var tab = 2
+    @Environment(\.dismiss) private var dismiss
+    #if targetEnvironment(macCatalyst)
+    /// The Map's details pane, or the Log's search, has Esc (MacEscapeClaims), not this sheet.
+    @State private var escapeClaims = MacEscapeClaims()
+    #endif
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        // A Mac sheet has no swipe to close: the tabs become a segmented control beside Done,
+        // which Esc presses unless the shown tab has a use for Esc of its own. Stacked above the
+        // tabs, not inset over them, so it never covers the Log's search field and tools.
+        VStack(spacing: 0) {
+            HStack {
+                Picker("Saved log view", selection: $tab) {
+                    Text("Map").tag(1)
+                    Text("Log").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(tabTakesEscape ? nil : .cancelAction)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            tabs
+                .environment(\.macEscapeClaims, $escapeClaims)
+        }
+        .macWindowSheet()
+        #else
+        tabs
+        #endif
+    }
+
+    #if targetEnvironment(macCatalyst)
+    private var tabTakesEscape: Bool {
+        tab == 1 ? escapeClaims.mapPane : escapeClaims.logSearch
+    }
+    #endif
+
+    private var tabs: some View {
         TabView(selection: $tab) {
             MapTabView()
                 .tabItem { Label("Map", systemImage: "map.fill") }.tag(1)
+                .macHidesTabBar()
             DetectionsView()
                 .tabItem { Label("Log", systemImage: "list.bullet.rectangle.fill") }.tag(2)
+                .macHidesTabBar()
         }
         .tint(ACABTheme.tint)
         // A dossier's Open in Map: MapTabView consumes the stashed coordinate itself (MapFocus).

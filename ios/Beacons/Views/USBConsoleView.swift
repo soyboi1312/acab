@@ -249,6 +249,7 @@ struct USBConsoleView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("Clear") { console.clear() }
@@ -257,7 +258,7 @@ struct USBConsoleView: View {
                 }
             }
         }
-        .presentationSizing(.page)
+        .macWindowSheet()
         .onAppear { console.start() }
         .onDisappear { console.stop() }
         .fileExporter(isPresented: Binding(get: { saving != nil }, set: { if !$0 { saving = nil } }),

@@ -184,7 +184,7 @@ func mergeBoardPickerEntries(remembered: RememberedBoard?, rememberedRetrieved: 
 }
 
 /// Shared picker copy for the remembered row. Android twin: AcabBleManager.kt RememberedBoardCopy
-/// (its label(kind) and subtitle(hasSignal)), byte-identical.
+/// (its label(kind) and subtitle(hasSignal)), byte-identical. The Mac subtitles say click.
 ///
 /// The subtitle no longer carries the advertised name ("ACAB \u{00B7} tap to connect"): beside
 /// "your OUI-Spy" the raw name contradicted the title, and it never told two boards apart, since
@@ -192,8 +192,13 @@ func mergeBoardPickerEntries(remembered: RememberedBoard?, rememberedRetrieved: 
 enum RememberedBoardCopy {
     /// A template: render it with label(kind:).
     static let labelTemplate = "your {noun}"
+    #if targetEnvironment(macCatalyst)
+    static let noSignal = "no live signal \u{00B7} click to connect"
+    static let seen = "click to connect"
+    #else
     static let noSignal = "no live signal \u{00B7} tap to connect"
     static let seen = "tap to connect"
+    #endif
 
     /// "your beacon" / "your OUI-Spy" / "your Mesh-Detect"; unknown reads as beacon.
     static func label(kind: BoardKind?) -> String { renderBoardCopy(labelTemplate, kind) }

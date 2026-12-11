@@ -1211,7 +1211,8 @@ func tabHeaderUsesSingleRow(_ size: DynamicTypeSize) -> Bool { !size.isAccessibi
 ///   iOS 27, 2026-09-25, Beacon tab: with the principal the navigation bar was 108pt tall and
 ///   the hero sat 54pt lower, the empty band under the tab bar row that the Status, Map and Log
 ///   roots showed too; without it the bar is 54pt, the content starts right under that row, and
-///   the title still draws once, leading.
+///   the title still draws once, leading. Not on the Mac: its tab bar sits in the window's title
+///   bar, so the centre is free and the principal stays at every width.
 /// - Accessibility sizes: today's system bar, `accessibilityTitleMode` (`.large` for Status, Log
 ///   and Beacon; `.inline` for the Map, which keeps as much map height as possible), with the
 ///   same buttons as trailing items.
@@ -1244,7 +1245,15 @@ struct TabHeader<Trailing: View>: ViewModifier {
     /// widths the floating tab bar holds the centre (see the type's doc comment for the
     /// measurement). The iOS 18 branch below keeps its principal at every width: no iPadOS 18
     /// runtime was measured.
-    private var usesHiddenPrincipal: Bool { hSize != .regular || verticalBar }
+    private var usesHiddenPrincipal: Bool {
+        #if targetEnvironment(macCatalyst)
+        // The Mac draws the tab bar in the window's title bar, so the bar's centre is free here
+        // too ("Status" twice, Mac Catalyst, macOS 27.2, 2026-12-09).
+        true
+        #else
+        hSize != .regular || verticalBar
+        #endif
+    }
 
     /// False for a root that passes no buttons (`{ EmptyView() }`), or that passes
     /// `showsTrailing: false` (the Map, whose buttons float on the map unless the system draws a
@@ -1348,5 +1357,107 @@ extension View {
         modifier(TabHeader(title: title, accessibilityTitleMode: accessibilityTitleMode,
                            trailingSharedBackground: trailingSharedBackground,
                            showsTrailing: showsTrailing, trailing: trailing))
+    }
+}
+
+#if targetEnvironment(macCatalyst)
+extension EnvironmentValues {
+    /// The Mac window's content size, measured at the app root (macWindowSizeReader). Zero until
+    /// the first layout.
+    @Entry var macWindowSize: CGSize = .zero
+    /// Set by a Mac sheet whose Done takes Esc (SavedLogTabs). A tab inside reports here while it
+    /// has a use for Esc of its own, so the sheet lets Esc go to it instead.
+    @Entry var macEscapeClaims: Binding<MacEscapeClaims>? = nil
+}
+
+/// What inside a Mac sheet wants Esc before the sheet's Done does (macEscapeClaims).
+struct MacEscapeClaims {
+    /// MapTabView's details pane is open: Esc is its close button.
+    var mapPane = false
+    /// DetectionsView's search field has focus: Esc clears the search.
+    var logSearch = false
+}
+
+/// Measures the window for macWindowSheet. Applied once, at the root of the window's content.
+private struct MacWindowSizeReader: ViewModifier {
+    @State private var size: CGSize = .zero
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .environment(\.macWindowSize, size)
+    }
+}
+
+/// A Mac sheet a little smaller than its window. A proposal of `.infinity` is not an option: the
+/// sheet's window then gets an infinite frame and Core Animation aborts the app (Mac Catalyst,
+/// macOS 27.2, 2026-12-09).
+struct MacWindowSheetSizing: PresentationSizing {
+    let window: CGSize
+    let maxWidth: CGFloat
+    func proposedSize(for root: PresentationSizingRoot,
+                      context: PresentationSizingContext) -> ProposedViewSize {
+        guard window.width > 0, window.height > 0 else {
+            return ProposedViewSize(width: min(900, maxWidth), height: 640)
+        }
+        return ProposedViewSize(width: min(max(window.width - 80, 420), maxWidth),
+                                height: max(window.height - 40, 360))
+    }
+}
+
+private struct MacWindowSheet: ViewModifier {
+    let maxWidth: CGFloat
+    @Environment(\.macWindowSize) private var window
+    func body(content: Content) -> some View {
+        content.presentationSizing(MacWindowSheetSizing(window: window, maxWidth: maxWidth))
+    }
+}
+#endif
+
+extension View {
+    /// Apply to a sheet's content. On the Mac a sheet cannot be resized by hand, so it takes the
+    /// window's height, and its width up to `maxWidth` (a list or help text reads badly across a
+    /// whole wide window); resizing the window resizes it. iPhone and iPad keep their system sheets.
+    @ViewBuilder
+    func macWindowSheet(maxWidth: CGFloat = .infinity) -> some View {
+        #if targetEnvironment(macCatalyst)
+        modifier(MacWindowSheet(maxWidth: maxWidth))
+        #else
+        self
+        #endif
+    }
+
+    /// The window-size measurement macWindowSheet reads. Apply once, at the window's root view.
+    @ViewBuilder
+    func macWindowSizeReader() -> some View {
+        #if targetEnvironment(macCatalyst)
+        modifier(MacWindowSizeReader())
+        #else
+        self
+        #endif
+    }
+}
+
+extension View {
+    /// Esc for a sheet's or pane's close button, on the Mac only, where a window's sheets close on
+    /// Esc. iPhone and iPad keep their keyboard behaviour as it was.
+    @ViewBuilder
+    func macCancelShortcut() -> some View {
+        #if targetEnvironment(macCatalyst)
+        keyboardShortcut(.cancelAction)
+        #else
+        self
+        #endif
+    }
+
+    /// Hides a tab's bar on the Mac, where it sits in the window's title bar rather than inside
+    /// the tab view: in a sheet whose own segmented control picks the tab (SavedLogTabs), and
+    /// over the connect screen while MainTabView stays mounted under it. Elsewhere it does nothing.
+    @ViewBuilder
+    func macHidesTabBar(_ hidden: Bool = true) -> some View {
+        #if targetEnvironment(macCatalyst)
+        toolbar(hidden ? .hidden : .automatic, for: .tabBar)
+        #else
+        self
+        #endif
     }
 }

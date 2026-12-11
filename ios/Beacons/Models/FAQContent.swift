@@ -16,10 +16,28 @@ import Foundation
 /// without a release is an answer nobody can audit, and "FAQ online" in the support card is the
 /// escape hatch for anything newer.
 struct FAQContent: Decodable {
+    /// `qMac` / `aMac` are optional Mac wording in the JSON, present only where the shared text
+    /// would tell a Mac to tap, name a phone, or point at Live Mode. The Mac Catalyst build reads
+    /// them into `q` / `a` here, so Help, search, related help and deep links all show the Mac text;
+    /// iPhone and iPad (and Android, whose parser reads only id, q and a) keep the shared text.
     struct Question: Decodable, Identifiable, Hashable {
         let id: String          // stable, e.g. "q-airtag" - the deep-link key, do not renumber
         let q: String
         let a: String
+
+        private enum CodingKeys: String, CodingKey { case id, q, a, qMac, aMac }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            #if targetEnvironment(macCatalyst)
+            q = try c.decodeIfPresent(String.self, forKey: .qMac) ?? c.decode(String.self, forKey: .q)
+            a = try c.decodeIfPresent(String.self, forKey: .aMac) ?? c.decode(String.self, forKey: .a)
+            #else
+            q = try c.decode(String.self, forKey: .q)
+            a = try c.decode(String.self, forKey: .a)
+            #endif
+        }
     }
     struct Section: Decodable, Identifiable {
         let kicker: String      // already uppercase in the JSON; rendered through Kicker as-is

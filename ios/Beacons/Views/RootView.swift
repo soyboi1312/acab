@@ -89,6 +89,9 @@ struct RootView: View {
     /// The non-persisting sample-data tour (sample data only).
     @State private var showSampleTour = false
     @State private var showSetupHelp = false
+    #if targetEnvironment(macCatalyst)
+    @State private var showMenuHelp = false
+    #endif
     @State private var checklistWasPresented = false
     @State private var requestLocationAfterSetup = false
     /// A checklist chevron's Beacon row, posted only after the sheet is gone and completed.
@@ -142,20 +145,18 @@ struct RootView: View {
         shell
         .sheet(isPresented: $showSampleTour) { FirstRunTourView() }
         .sheet(isPresented: $showSetupHelp, onDismiss: setupHelpDismissed) {
-            NavigationStack {
-                HelpView(
-                    scrollToId: "q-setup",
-                    canImproveDetection: improveDetectionAvailable(
-                        isSessionReady: ble.sessionReady,
-                        isDemoMode: ble.demoMode))
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Close") { showSetupHelp = false }
-                        }
-                    }
-            }
-            .preferredColorScheme(.dark)
+            helpSheet(scrollToId: "q-setup") { showSetupHelp = false }
         }
+        #if targetEnvironment(macCatalyst)
+        // Help > Beacons Help (LaunchDelegate.buildMenu). Not over another of this view's sheets.
+        .sheet(isPresented: $showMenuHelp) { helpSheet(scrollToId: nil) { showMenuHelp = false } }
+        .onReceive(NotificationCenter.default.publisher(for: MacMenu.notification)) { (note: Notification) in
+            guard case .help? = note.object as? MacMenuCommand,
+                  !showSampleTour, !showChecklist, !showSetupHelp else { return }
+            showMenuHelp = true
+        }
+        .onChange(of: mainIsUsable, initial: true) { (_: Bool, shown: Bool) in MacMenu.tabsShown = shown }
+        #endif
         .sheet(isPresented: $showChecklist, onDismiss: checklistDismissed) { checklistSheet }
         .alert("Couldn't save managed devices", isPresented: Binding(
             get: { ble.managedListPersistenceError != nil },
@@ -405,6 +406,26 @@ struct RootView: View {
         }
     }
 
+    /// Help in a sheet with a Close button: Setup + pairing help opens it at the setup question,
+    /// the Mac's Help menu at the top.
+    private func helpSheet(scrollToId: String?, close: @escaping () -> Void) -> some View {
+        NavigationStack {
+            HelpView(
+                scrollToId: scrollToId,
+                canImproveDetection: improveDetectionAvailable(
+                    isSessionReady: ble.sessionReady,
+                    isDemoMode: ble.demoMode))
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", action: close)
+                            .macCancelShortcut()
+                    }
+                }
+        }
+        .preferredColorScheme(.dark)
+        .macWindowSheet(maxWidth: 720)
+    }
+
     private func presentSampleTourIfNeeded() {
         guard shouldPresentSampleTour(isDemoMode: ble.demoMode,
                                       tourRequested: ble.demoTourRequested),
@@ -418,10 +439,10 @@ struct RootView: View {
            let d = ble.detections.max(by: { $0.rssi < $1.rssi }) {
             NavigationStack { DetectionDetailView(detection: d) }
         } else {
-            MainTabView()
+            MainTabView(shown: mainIsUsable)
         }
         #else
-        MainTabView()
+        MainTabView(shown: mainIsUsable)
         #endif
     }
 }
@@ -586,16 +607,30 @@ func logTabLeaveMarksSeen(isDemoMode: Bool) -> Bool { !isDemoMode }
 struct MainTabView: View {
     @EnvironmentObject var ble: BLEManager
     @State private var tab: Int
+    /// RootView.mainIsUsable. False while the connect screen covers these tabs, as it does after
+    /// sample data ends: the Mac's tab bar is in the window's title bar, where that cover does
+    /// not reach, so it hides itself (macHidesTabBar).
+    private let shown: Bool
     @State private var openDetectorsToken = 0
     // The setup checklist's two Beacon chevrons (Phone notifications, Live Mode); see openBeaconFocus.
     @State private var openNotifyToken = 0
     @State private var openLiveModeToken = 0
+    #if targetEnvironment(macCatalyst)
+    /// The Mac menu bar's Find in Log and Export, handed to DetectionsView like the tokens above;
+    /// its Refresh Beacon Status goes to DeviceView as refreshToken below.
+    @State private var findToken = 0
+    @State private var exportToken = 0
+    #endif
+    @State private var refreshToken = 0
     /// The four .tag values below. An app built with the iOS 27 SDK traps when a TabView selection
     /// names a tab that is not visible, so every seed that comes from outside the body (the DEBUG
     /// -tab launch argument and the acab.pendingTab hand-off) is checked against this first.
     private static let tabTags = 0...3
 
-    init() { _tab = State(initialValue: Self.launchTab ?? 0) }
+    init(shown: Bool = true) {
+        self.shown = shown
+        _tab = State(initialValue: Self.launchTab ?? 0)
+    }
 
     /// DEBUG `-tab N` launch argument, parsed once per process: this init runs on every RootView
     /// body pass (~3 Hz while detections flow) because connectedContent constructs MainTabView() inline.
@@ -615,15 +650,20 @@ struct MainTabView: View {
                 tab = 3
             })
                 .tabItem { Label("Status", systemImage: "scope") }.tag(0)
+                .macHidesTabBar(!shown)
             MapTabView()
                 .tabItem { Label("Map", systemImage: "map.fill") }.tag(1)
-            DetectionsView()
+                .macHidesTabBar(!shown)
+            logTab
                 .tabItem { Label("Log", systemImage: "list.bullet.rectangle.fill") }.tag(2)
+                .macHidesTabBar(!shown)
             DeviceView(openDetectorsToken: openDetectorsToken, openNotifyToken: openNotifyToken,
-                       openLiveModeToken: openLiveModeToken)
+                       openLiveModeToken: openLiveModeToken, refreshToken: refreshToken)
                 .tabItem { Label("Beacon", systemImage: "cpu.fill") }.tag(3)   // label only; DeviceView identifier stays
+                .macHidesTabBar(!shown)
         }
         .tint(ACABTheme.tint)
+        .environment(\.receivesMapFocus, shown)
         // A New dot means "arrived since you last looked at the log": advance the seen-watermark
         // when the user LEAVES the Log tab. Opening a dossier keeps the selection on tag 2, so
         // this only fires on a real tab switch, never when drilling into a row. Mirrors Android's
@@ -650,7 +690,9 @@ struct MainTabView: View {
         }
         // A dossier's "Open in Map" tap: switch to the Map tab. MapTabView picks up
         // the stashed coordinate itself (see MapFocus in MapTabView.swift).
+        // Not while the connect screen covers these tabs: the tap came from the saved log.
         .onReceive(NotificationCenter.default.publisher(for: MapFocus.notification)) { _ in
+            guard shown else { return }
             tab = 1
         }
         // A Status category tile tap: switch to the Log tab. DetectionsView consumes the
@@ -664,6 +706,24 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: BeaconFocus.notification)) { (_: Notification) in
             openBeaconFocus()
         }
+        #if targetEnvironment(macCatalyst)
+        // The Mac menu bar (LaunchDelegate.buildMenu), whose items stay disabled while the tabs are hidden.
+        .onReceive(NotificationCenter.default.publisher(for: MacMenu.notification)) { (note: Notification) in
+            guard let command = note.object as? MacMenuCommand, let t = command.tab else { return }
+            if command == .find { findToken += 1 }
+            if command == .export { exportToken += 1 }
+            if command == .refresh { refreshToken += 1 }
+            tab = t
+        }
+        #endif
+    }
+
+    private var logTab: some View {
+        #if targetEnvironment(macCatalyst)
+        DetectionsView(findToken: findToken, exportToken: exportToken)
+        #else
+        DetectionsView()
+        #endif
     }
 
     /// Consume the one pending BeaconFocus request exactly once: bump the matching token (DeviceView

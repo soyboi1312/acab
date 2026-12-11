@@ -245,7 +245,11 @@ enum BufferHealthNotice: Hashable {
     var detail: String {
         switch self {
         case .keyNotAccepted:
+            #if targetEnvironment(macCatalyst)
+            return "This Mac’s buffer key was not accepted. Existing history was preserved and was not replayed. Sync with the originating device, or explicitly clear the board buffer to transfer."
+            #else
             return "This phone’s buffer key was not accepted. Existing history was preserved and was not replayed. Sync with the originating phone, or explicitly clear the board buffer to transfer."
+            #endif
         case .storageFailed:
             return "Offline logging encountered a storage or encryption failure. Some offline detections may be missing or unavailable. Clear the offline buffer after reviewing or exporting it to reset this warning."
         case .floodRefused:

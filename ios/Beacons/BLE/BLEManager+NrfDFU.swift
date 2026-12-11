@@ -226,7 +226,11 @@ extension BLEManager {
                     self.triggerNrfFlash(zipURL: zipURL, ownerID: ownerID,
                                          generation: generation)
                 case .success:
+                    #if targetEnvironment(macCatalyst)
+                    self.nrfDfuState = .failed(reason: "Another nearby device is already in co-processor update mode. Power it off, keep this beacon next to this Mac, and retry.")
+                    #else
                     self.nrfDfuState = .failed(reason: "Another nearby device is already in co-processor update mode. Power it off, keep this beacon next to the phone, and retry.")
+                    #endif
                     self.nrfCleanup()
                 case .failure:
                     self.nrfDfuState = .failed(reason: "Bluetooth could not verify a safe co-processor update target. Check Bluetooth and try again.")

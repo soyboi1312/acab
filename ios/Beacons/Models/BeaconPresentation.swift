@@ -66,7 +66,11 @@ struct BeaconRadioPresentation: Equatable {
         case "CONNECTED · SECURING LINK":         return "SECURING"
         case "CONNECTED · WAITING FOR STATUS":    return "WAITING"
         case "CONNECTED · RADIO FAULT":           return "RADIO FAULT"
+        #if targetEnvironment(macCatalyst)
+        case "BLUETOOTH OFF ON THIS MAC":         return "BT OFF"
+        #else
         case "IPHONE BLUETOOTH OFF":              return "BT OFF"
+        #endif
         case "BLUETOOTH PERMISSION NEEDED":       return "BT PERMISSION"
         case "CONNECTING":                        return "CONNECTING"
         case "LOOKING FOR BEACON":                return "SEARCHING"
@@ -183,12 +187,22 @@ func beaconRadioPresentation(connectionState: BLEConnectionState,
     guard connectionState == .connected else {
         switch connectionState {
         case .poweredOff:
+            // The Mac's label is matched by chipLabel's Mac arm; keep the two in step.
+            #if targetEnvironment(macCatalyst)
+            return BeaconRadioPresentation(
+                connectionLabel: "BLUETOOTH OFF ON THIS MAC",
+                scanLabel: "BLUETOOTH OFF ON THIS MAC · BOARD STATUS UNAVAILABLE",
+                detail: "Turn on Bluetooth to reconnect to the beacon.",
+                isScanning: false,
+                tone: .warning)
+            #else
             return BeaconRadioPresentation(
                 connectionLabel: "IPHONE BLUETOOTH OFF",
                 scanLabel: "IPHONE BLUETOOTH OFF · BOARD STATUS UNAVAILABLE",
                 detail: "Turn on Bluetooth to reconnect to the beacon.",
                 isScanning: false,
                 tone: .warning)
+            #endif
         case .unauthorized:
             return BeaconRadioPresentation(
                 connectionLabel: "BLUETOOTH PERMISSION NEEDED",
@@ -218,12 +232,21 @@ func beaconRadioPresentation(connectionState: BLEConnectionState,
                 isScanning: false,
                 tone: .neutral)
         case .unknown:
+            #if targetEnvironment(macCatalyst)
+            return BeaconRadioPresentation(
+                connectionLabel: "CHECKING BLUETOOTH",
+                scanLabel: "CHECKING BLUETOOTH · BOARD STATUS UNAVAILABLE",
+                detail: "Waiting for this Mac's Bluetooth status.",
+                isScanning: false,
+                tone: .neutral)
+            #else
             return BeaconRadioPresentation(
                 connectionLabel: "CHECKING BLUETOOTH",
                 scanLabel: "CHECKING BLUETOOTH · BOARD STATUS UNAVAILABLE",
                 detail: "Waiting for iPhone Bluetooth status.",
                 isScanning: false,
                 tone: .neutral)
+            #endif
         case .connected:
             preconditionFailure("handled by guard")
         }
@@ -458,10 +481,14 @@ func beaconFirmwareBannerPresentation(combinedState: CombinedUpdatePhase,
         // of its CANCELLED kind's quiet tone, so a deliberate stop never draws a warning triangle.
         let cancelled = phaseLabel.range(of: "cancel", options: .caseInsensitive) != nil
             || reason.range(of: "cancel", options: .caseInsensitive) != nil
+        #if targetEnvironment(macCatalyst)
+        let failedDetail = "click for details and recovery steps"
+        #else
+        let failedDetail = "tap for details and recovery steps"
+        #endif
         return BeaconFirmwareBannerPresentation(
             title: cancelled ? "Firmware update cancelled" : "Firmware update failed",
-            detail: cancelled ? "no further update work is running"
-                              : "tap for details and recovery steps",
+            detail: cancelled ? "no further update work is running" : failedDetail,
             tone: cancelled ? .neutral : .warning)
     case .partial:
         return BeaconFirmwareBannerPresentation(

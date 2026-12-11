@@ -807,7 +807,11 @@ func beaconConnectionRecovery(_ failure: BeaconConnectionFailure, kind: BoardKin
     case .transport:
         return renderBoardCopy("the {noun} could not connect. keep it powered on and nearby, then scan again.", kind)
     case .securePairing:
+        #if targetEnvironment(macCatalyst)
+        return renderBoardCopy("secure pairing did not finish. scan again, click your {noun}, then accept {os_pairing_request} if it appears.", kind)
+        #else
         return renderBoardCopy("secure pairing did not finish. scan again, tap your {noun}, then accept {os_pairing_request} if it appears.", kind)
+        #endif
     case .missingService:
         return renderBoardCopy("this does not appear to be a compatible {noun}. check its firmware, then scan again.", kind)
     case .missingChannel(let missing):
@@ -5495,9 +5499,15 @@ final class BLEManager: NSObject, ObservableObject {
             // this writer exists to enforce. Its real position gets its own waypoint below.
             // Matches Android renderDetectionsGpx; Android has no legacy pair to export.
             if let c = r.approxCoordinate {
+                // "the MAC" would read as the hardware address listed in the facts beside it.
+                #if targetEnvironment(macCatalyst)
+                let heardFrom = "Position is where the Mac was, not the device. "
+                #else
+                let heardFrom = "Position is where the PHONE was, not the device. "
+                #endif
                 wpt(lat: c.latitude, lon: c.longitude,
                     name: "Heard: \(label)",
-                    desc: "Position is where the PHONE was, not the device. "
+                    desc: heardFrom
                         + "Audible from here only. " + facts.joined(separator: " | "),
                     time: stamp)
             }
