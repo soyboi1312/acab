@@ -49,7 +49,7 @@ struct FirstRunTourView: View {
                     .macCancelShortcut()
                     .font(ACABTheme.font(.body, weight: .semibold))
                     .foregroundStyle(ACABTheme.dim)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: ACABTheme.hit, minHeight: ACABTheme.hit)
                     .contentShape(Rectangle())
             }
             .padding(.horizontal, 20).padding(.top, 18)

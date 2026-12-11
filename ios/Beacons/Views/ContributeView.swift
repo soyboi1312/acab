@@ -176,7 +176,7 @@ struct ContributeView: View {
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: requestDiscard) {
                     Image(systemName: "chevron.left")
-                        .frame(width: 44, height: 44)
+                        .frame(width: ACABTheme.hit, height: ACABTheme.hit)
                         .contentShape(Rectangle())
                 }
                 .disabled(preparing)
@@ -330,7 +330,7 @@ struct ContributeView: View {
         Button { buildAndShare(mode: .send) } label: {
             Text("Share the Empty Capture Anyway")
                 .font(ACABTheme.font(.caption, tabular: true)).foregroundStyle(ACABTheme.faint)
-                .frame(maxWidth: .infinity).frame(minHeight: 44)
+                .frame(maxWidth: .infinity).frame(minHeight: ACABTheme.hit)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -340,7 +340,7 @@ struct ContributeView: View {
             Text("Save a Copy")
                 .font(ACABTheme.font(.caption, weight: .bold, tabular: true)).foregroundStyle(ACABTheme.dim)
                 .frame(maxWidth: .infinity).padding(.vertical, 12)
-                .frame(minHeight: 44)
+                .frame(minHeight: ACABTheme.hit)
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ACABTheme.line, lineWidth: 1))
                 .contentShape(Rectangle())
         }
@@ -369,7 +369,7 @@ struct ContributeView: View {
                 .foregroundStyle(on ? ACABTheme.text : ACABTheme.dim)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 10).padding(.vertical, 9)
-                .frame(minHeight: 44)
+                .frame(minHeight: ACABTheme.hit)
                 .background(on ? ACABTheme.bg3 : ACABTheme.bg2, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(on ? ACABTheme.tint : ACABTheme.line, lineWidth: 1))
@@ -419,7 +419,7 @@ struct ContributeView: View {
                         .foregroundStyle(ACABTheme.dim)
                         .padding(.horizontal, 8).padding(.vertical, 5)
                         .overlay(Capsule().strokeBorder(ACABTheme.line, lineWidth: 1))
-                        .frame(minHeight: 44)   // 44pt hit target; drawn capsule unchanged
+                        .frame(minHeight: ACABTheme.hit)   // 44pt hit target; drawn capsule unchanged
                         .contentShape(Rectangle())
                 }
                 .disabled(photoLoading || preparing)
@@ -432,7 +432,7 @@ struct ContributeView: View {
                         .foregroundStyle(ACABTheme.accentText)
                         .padding(.horizontal, 8).padding(.vertical, 5)
                         .overlay(Capsule().strokeBorder(ACABTheme.line, lineWidth: 1))
-                        .frame(minHeight: 44)   // 44pt hit target
+                        .frame(minHeight: ACABTheme.hit)   // 44pt hit target
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -448,7 +448,7 @@ struct ContributeView: View {
                       systemImage: photoLoading ? "hourglass" : "photo")
                     .font(attachFont).foregroundStyle(ACABTheme.dim)
                     .frame(maxWidth: .infinity).padding(.vertical, 11)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: ACABTheme.hit)
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ACABTheme.line, lineWidth: 1))
                     .contentShape(Rectangle())
             }
@@ -546,7 +546,7 @@ struct ContributeView: View {
         Button { buildAndShare(mode: .save) } label: {
             Text("Save a Copy").font(ACABTheme.font(.caption, weight: .bold, tabular: true)).foregroundStyle(ACABTheme.dim)
                 .frame(maxWidth: .infinity).padding(.vertical, 12)
-                .frame(minHeight: 44)
+                .frame(minHeight: ACABTheme.hit)
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ACABTheme.line, lineWidth: 1))
                 .contentShape(Rectangle())
         }
@@ -558,7 +558,7 @@ struct ContributeView: View {
             Button { requestStartOver() } label: {
                 Text("Start Over").font(ACABTheme.font(.caption, tabular: true)).foregroundStyle(ACABTheme.faint)
                     .padding(.vertical, 8)
-                    .frame(minHeight: 44)   // 44pt targets for the quiet links too
+                    .frame(minHeight: ACABTheme.hit)   // 44pt targets for the quiet links too
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -567,7 +567,7 @@ struct ContributeView: View {
             Button { requestDiscard() } label: {
                 Text("Discard").font(ACABTheme.font(.caption, tabular: true)).foregroundStyle(ACABTheme.faint)
                     .padding(.vertical, 8)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: ACABTheme.hit)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -582,7 +582,7 @@ struct ContributeView: View {
         Button(action: action) {
             Text(title).font(ACABTheme.font(.footnote, weight: .bold, tabular: true)).foregroundStyle(ACABTheme.text)
                 .frame(maxWidth: .infinity).padding(.vertical, 12)
-                .frame(minHeight: 44)   // 44pt target
+                .frame(minHeight: ACABTheme.hit)   // 44pt target
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ACABTheme.tint, lineWidth: 1))
                 .contentShape(Rectangle())
         }
@@ -594,7 +594,7 @@ struct ContributeView: View {
         Button { requestDiscard() } label: {
             Text("Discard").font(ACABTheme.font(.caption, tabular: true)).foregroundStyle(ACABTheme.faint)
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-                .frame(minHeight: 44)   // 44pt target
+                .frame(minHeight: ACABTheme.hit)   // 44pt target
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

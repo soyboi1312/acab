@@ -422,7 +422,7 @@ struct ConnectView: View {
                             .font(ACABTheme.font(.subheadline, weight: .semibold))
                             .foregroundStyle(ACABTheme.tint)
                             .padding(.horizontal, 16)
-                            .frame(minHeight: 44)
+                            .frame(minHeight: ACABTheme.hit)
                             .background(ACABTheme.bg2, in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -621,7 +621,7 @@ struct ConnectView: View {
                 .font(ACABTheme.font(.body))
                 .foregroundStyle(ACABTheme.tint)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: ACABTheme.hit)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -730,7 +730,7 @@ struct ConnectView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .frame(minHeight: 44)
+        .frame(minHeight: ACABTheme.hit)
         .contentShape(Rectangle())
     }
 

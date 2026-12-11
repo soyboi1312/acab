@@ -777,7 +777,7 @@ struct DashboardView: View {
                     .foregroundStyle(ACABTheme.faint)
                     .accessibilityHidden(true)
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: ACABTheme.hit)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

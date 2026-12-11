@@ -224,6 +224,7 @@ enum ACABTheme {
     static let radius:   CGFloat = 12   // grouped cell
     static let radiusSm: CGFloat = 10   // hand-built inputs and the search field
     static let pad:      CGFloat = 16   // cell interior AND page gutter
+    static let hit:      CGFloat = 44   // least height (and width) of anything tapped: the HIG minimum
 
     // MARK: Type
     // System text styles (Dynamic Type) through ONE helper, `font(_:weight:design:tabular:)`;
@@ -388,7 +389,7 @@ struct PanelModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(padding)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: ACABTheme.hit, alignment: .leading)
             .background(ACABTheme.bg2, in: RoundedRectangle(cornerRadius: ACABTheme.radius, style: .continuous))
     }
 }

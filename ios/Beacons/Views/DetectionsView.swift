@@ -733,7 +733,7 @@ struct DetectionsView: View {
                 Button { ble.dismissUnreadableLogNotice() } label: {
                     Text("Dismiss")
                         .font(ACABTheme.font(.footnote, weight: .semibold))
-                        .frame(minHeight: 44)   // 44pt hit target inside the label
+                        .frame(minHeight: ACABTheme.hit)   // 44pt hit target inside the label
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -1140,7 +1140,7 @@ struct DetectionsView: View {
             .foregroundStyle(ACABTheme.tint)
             .padding(.horizontal, 12).frame(minHeight: 32)
             .background(ACABTheme.tint.opacity(ACABPalette.pillFillAlpha), in: Capsule())
-            .frame(minHeight: 44).contentShape(Rectangle())
+            .frame(minHeight: ACABTheme.hit).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(spoken)
@@ -1280,7 +1280,7 @@ struct DetectionsView: View {
                 Button { selection = Set(snap.shown.map { $0.id }) } label: {
                     Text("Select Shown").font(ACABTheme.font(.subheadline, weight: .semibold))
                         .foregroundStyle(ACABTheme.text)
-                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .padding(.horizontal, 14).frame(minHeight: ACABTheme.hit)
                         .background(ACABTheme.bg2, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -1299,7 +1299,7 @@ struct DetectionsView: View {
                             .font(ACABTheme.font(.subheadline, weight: .semibold, tabular: true))
                     }
                     .foregroundStyle(selection.isEmpty ? ACABTheme.faint : ACABTheme.onAccent)
-                    .frame(maxWidth: .infinity).frame(minHeight: 44)
+                    .frame(maxWidth: .infinity).frame(minHeight: ACABTheme.hit)
                     .background(selection.isEmpty ? ACABTheme.bg2 : ACABTheme.tint, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -1463,7 +1463,7 @@ struct DetectionsView: View {
                 }
                 .font(ACABTheme.font(.body, weight: .semibold))
                 .buttonStyle(.borderless)
-                .frame(minHeight: 44)
+                .frame(minHeight: ACABTheme.hit)
             }
         }
         .frame(maxWidth: .infinity).padding(.vertical, 48)
@@ -1570,7 +1570,7 @@ struct LogToolsMenu: View {
         // bar's shared glass turned off (the Log's tabHeader call): the bar pads custom content
         // with glass that takes no taps, so a tap near the rim lit the glass and opened nothing.
         // This way the whole 44 pt circle is the button.
-        let button = LogToolsMenuButton(menu: self).frame(width: 44, height: 44)
+        let button = LogToolsMenuButton(menu: self).frame(width: ACABTheme.hit, height: ACABTheme.hit)
         if #available(iOS 26, *) {
             button.glassEffect(.regular.interactive(), in: .circle)
         } else {

@@ -570,7 +570,7 @@ struct DetectionDetailView: View {
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: ACABTheme.hit)
             .background(on ? ACABTheme.tint : ACABTheme.bg2,
                         in: RoundedRectangle(cornerRadius: ACABTheme.radius, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: ACABTheme.radius, style: .continuous))
@@ -914,7 +914,7 @@ struct DetectionDetailView: View {
                 Text(on ? "Stop Watching" : "Watch")
                     .font(ACABTheme.font(.subheadline, weight: .semibold))
                     .foregroundStyle(ACABTheme.tint)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: ACABTheme.hit, minHeight: ACABTheme.hit)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
@@ -956,7 +956,7 @@ struct DetectionDetailView: View {
                     Image(systemName: "info.circle")
                         .font(ACABTheme.font(.body))
                         .foregroundStyle(ACABTheme.tint)
-                        .frame(width: 44, height: 44)
+                        .frame(width: ACABTheme.hit, height: ACABTheme.hit)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -990,7 +990,7 @@ struct DetectionDetailView: View {
                     Label("Find it", systemImage: "scope")
                         .font(ACABTheme.font(.body))
                         .foregroundStyle(ACABTheme.tint)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: ACABTheme.hit, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -1116,7 +1116,7 @@ struct DetectionDetailView: View {
             Image(systemName: systemImage)
                 .font(ACABTheme.font(.body, weight: .semibold)).foregroundStyle(ACABTheme.text)
         }
-        .frame(minHeight: 44, alignment: .leading)
+        .frame(minHeight: ACABTheme.hit, alignment: .leading)
     }
 
     /// One Technical details row. `monospaced` for the MAC and the coordinates, whose columns
@@ -1633,7 +1633,7 @@ struct DetectionDetailView: View {
             Button { showMuteOptions = true } label: {
                 Text("Change")
                     .font(ACABTheme.font(.body)).foregroundStyle(ACABTheme.tint)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: ACABTheme.hit, alignment: .leading)
                     .contentShape(Rectangle())
             }
         }

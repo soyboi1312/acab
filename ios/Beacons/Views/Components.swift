@@ -97,7 +97,7 @@ struct GroupedRow<Leading: View>: View {
                 }
             }
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: ACABTheme.hit)
         .accessibilityElement(children: .combine)
     }
 

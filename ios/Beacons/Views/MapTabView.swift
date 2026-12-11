@@ -576,7 +576,7 @@ func mapCenterKeepingPinVisible(pin: CLLocationCoordinate2D, region: MKCoordinat
 // the system's vertical bar the other three are toolbar items (MapTabView.mapBarButtons).
 
 /// Visual diameter AND hit target of each floating Map button: the HIG's 44pt minimum.
-let mapControlSize: CGFloat = 44
+let mapControlSize: CGFloat = ACABTheme.hit
 /// Gap between the map region's bottom edge and the floating buttons. The horizontal gutter is
 /// `ACABTheme.pad`.
 let mapControlMargin: CGFloat = 8
@@ -669,7 +669,7 @@ func mapLegendCardCap(regionHeight: CGFloat, summaryHeight: CGFloat, accessibili
     guard regionHeight > 0 else { return .infinity }
     let room = max(0, regionHeight - topInset - bottomInset - 8)
     let share = regionHeight * (accessibilitySize ? 0.45 : 0.55)
-    let headlineFloor = summaryHeight + 12 + 44 + 12 + 16
+    let headlineFloor = summaryHeight + 12 + ACABTheme.hit + 12 + 16
     return accessibilitySize ? min(max(share, headlineFloor), room) : min(share, room)
 }
 
@@ -2471,7 +2471,7 @@ struct MapTabView: View {
                                 })
                     }
                         .buttonStyle(.plain)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(minWidth: ACABTheme.hit, minHeight: ACABTheme.hit)
                         .contentShape(Rectangle())
                         .accessibilityLabel(alprAccessibilityLabel(p))
                         .accessibilityHint("Shows information about this mapped camera")
@@ -2530,7 +2530,7 @@ struct MapTabView: View {
                                selected: ringID.map { id in p.group.contains { $0.id == id } } ?? false)
                     }
                     .buttonStyle(.plain)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: ACABTheme.hit, minHeight: ACABTheme.hit)
                     .contentShape(Rectangle())
                     .accessibilityLabel(infraAccessibilityLabel(p))
                     .accessibilityHint(p.count == 1
@@ -2551,7 +2551,7 @@ struct MapTabView: View {
                                    selected: ringID != nil && onlyID == ringID)
                         }
                             .buttonStyle(.plain)
-                            .frame(minWidth: 44, minHeight: 44)
+                            .frame(minWidth: ACABTheme.hit, minHeight: ACABTheme.hit)
                             .contentShape(Rectangle())
                             .accessibilityLabel(c.accessibilityLabel)
                             .accessibilityHint("Opens detection details")
@@ -2565,7 +2565,7 @@ struct MapTabView: View {
                             ClusterBubble(count: c.memberCount, uniformType: c.uniformType)
                         }
                             .buttonStyle(.plain)
-                            .frame(minWidth: 44, minHeight: 44)
+                            .frame(minWidth: ACABTheme.hit, minHeight: ACABTheme.hit)
                             .contentShape(Rectangle())
                             .accessibilityLabel(c.accessibilityLabel)
                             .accessibilityHint("Opens the detections in this area")
@@ -3245,7 +3245,7 @@ struct MapTabView: View {
             .foregroundStyle(alprCheckSucceeded ? ACABTheme.tint : ACABTheme.dim)
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: ACABTheme.hit, alignment: .leading)
         .contentShape(Rectangle())
         .disabled(alprChecking || alpr.loading)
         .accessibilityLabel("Check automatic license plate reader map data for updates")
@@ -3318,7 +3318,7 @@ struct MapTabView: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
             .modifier(MapChipSurface(active: active, tint: tint))
             // 44pt hit target; drawn capsule unchanged.
-            .frame(minHeight: 44)
+            .frame(minHeight: ACABTheme.hit)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -3415,7 +3415,7 @@ struct MapTabView: View {
             .frame(maxWidth: 420, alignment: .leading)
             .background(ACABTheme.mapInfoBackground,
                         in: RoundedRectangle(cornerRadius: ACABTheme.radius, style: .continuous))
-            .frame(minHeight: 44)
+            .frame(minHeight: ACABTheme.hit)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -3616,7 +3616,7 @@ struct MapTabView: View {
     /// One 44pt key row inside legendScroll's 12pt top and bottom padding: the least the keys
     /// may get under a fixed header at accessibility sizes (see `legendCard`). The same sum as
     /// the accessibility floor in `mapLegendCardCap`.
-    private static let legendOneKeyRow: CGFloat = 12 + 44 + 12
+    private static let legendOneKeyRow: CGFloat = 12 + ACABTheme.hit + 12
 
     /// The card's header row: the honesty line (headline + qualifier at default sizes, the
     /// headline alone at accessibility sizes), then the close control. VoiceOver lands here when
@@ -3639,7 +3639,7 @@ struct MapTabView: View {
             Image(systemName: "xmark")
                 .font(ACABTheme.font(.footnote, weight: .semibold))
                 .foregroundStyle(ACABTheme.faint)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(minWidth: ACABTheme.hit, minHeight: ACABTheme.hit)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -4023,7 +4023,7 @@ struct MapTabView: View {
                     .frame(width: 26, height: 26)
                     .background(ACABTheme.bg3, in: Circle())
                     // 44pt hit target around the 26pt chip.
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: ACABTheme.hit, minHeight: ACABTheme.hit)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -4049,7 +4049,7 @@ struct MapTabView: View {
         Text(title).font(ACABTheme.font(.subheadline, weight: .semibold)).foregroundStyle(ACABTheme.tint)
             .padding(.horizontal, 14).padding(.vertical, 8)
             .background(ACABTheme.tint.opacity(ACABPalette.pillFillAlpha), in: Capsule())
-            .frame(minHeight: 44)
+            .frame(minHeight: ACABTheme.hit)
             .contentShape(Rectangle())
     }
 }
@@ -4484,7 +4484,7 @@ private struct OperatorPin: View {
                 .background(ACABTheme.bg3, in: Circle())
         }
         .buttonStyle(.plain)
-        .frame(minWidth: 44, minHeight: 44)
+        .frame(minWidth: ACABTheme.hit, minHeight: ACABTheme.hit)
         .contentShape(Rectangle())
         .accessibilityLabel("Drone operator")
         .accessibilityHint("Explains this Remote ID operator position")

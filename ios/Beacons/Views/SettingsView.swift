@@ -303,7 +303,7 @@ struct AlertRestoreOffer: View {
                     .foregroundStyle(ACABTheme.accentText)
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .background(ACABTheme.tint.opacity(ACABPalette.pillFillAlpha), in: Capsule())
-                    .frame(minHeight: 44)   // 44pt hit target; drawn capsule unchanged
+                    .frame(minHeight: ACABTheme.hit)   // 44pt hit target; drawn capsule unchanged
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1044,7 +1044,7 @@ struct DeviceView: View {
             Text("THIS \(thisDeviceName.uppercased())").tag(BeaconSegment.phone)
         }
         .pickerStyle(.segmented)
-        .frame(minHeight: 44)
+        .frame(minHeight: ACABTheme.hit)
     }
 
     // MARK: rows
@@ -2440,7 +2440,7 @@ struct DeviceView: View {
                         Text("15s").tag(15)
                     }
                     .pickerStyle(.segmented)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: ACABTheme.hit)
                     Text("stretches battery by sweeping Wi-Fi less often. you may miss a Wi-Fi-only camera between sweeps; Bluetooth detection is unaffected.")
                         .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2594,7 +2594,7 @@ struct DeviceView: View {
                                 .foregroundStyle(ACABTheme.accentText)
                                 .padding(.horizontal, 8).padding(.vertical, 5)
                                 .background(ACABTheme.tint.opacity(ACABPalette.pillFillAlpha), in: Capsule())
-                                .frame(minHeight: 44)   // 44pt hit target; drawn capsule unchanged
+                                .frame(minHeight: ACABTheme.hit)   // 44pt hit target; drawn capsule unchanged
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -2679,7 +2679,7 @@ struct DeviceView: View {
                     Button("Enable Location") { ble.requestLocationAccessIfNeeded() }
                         .font(ACABTheme.font(.caption2, weight: .bold, tabular: true))
                         .foregroundStyle(ACABTheme.accentText)
-                        .frame(minHeight: 44)
+                        .frame(minHeight: ACABTheme.hit)
                 }
             }
         }
@@ -3070,7 +3070,7 @@ struct DeviceView: View {
             Text("Open Settings")
                 .font(ACABTheme.font(.caption2, weight: .bold, tabular: true))
                 .foregroundStyle(ACABTheme.accentText)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: ACABTheme.hit)
                 .background(ACABTheme.tint.opacity(ACABPalette.pillFillAlpha),
                             in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
         }
@@ -3182,7 +3182,7 @@ struct DeviceView: View {
         return Button { ble.demoMode ? ble.exitDemo() : ble.disconnect() } label: {
             Text(ble.demoMode ? "Exit Sample Data" : "Disconnect")
                 .font(ACABTheme.font(.body))
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: ACABTheme.hit)
                 .contentShape(Rectangle())
         }
         .tint(ACABTheme.tint)
@@ -3206,7 +3206,7 @@ struct DeviceView: View {
         return Button(role: .destructive) { confirmPowerOff = true } label: {
             Text("Power Off Beacon")
                 .font(ACABTheme.font(.body))
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: ACABTheme.hit)
                 .contentShape(Rectangle())
         }
         .disabled(otaRunning || !hardwareControlsEnabled)
@@ -3264,7 +3264,7 @@ struct DeviceView: View {
             } label: {
                 Image(systemName: "pencil").font(ACABTheme.font(.footnote, weight: .semibold))
                     .foregroundStyle(ACABTheme.dim)
-                    .frame(minWidth: 44, minHeight: 44)   // 44pt hit target floor; the glyph rides Dynamic Type
+                    .frame(minWidth: ACABTheme.hit, minHeight: ACABTheme.hit)   // 44pt hit target floor; the glyph rides Dynamic Type
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -3274,7 +3274,7 @@ struct DeviceView: View {
                     .foregroundStyle(pillText)
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .background(pillFill.opacity(ACABPalette.pillFillAlpha), in: Capsule())
-                    .frame(minHeight: 44)   // 44pt hit target; drawn capsule unchanged
+                    .frame(minHeight: ACABTheme.hit)   // 44pt hit target; drawn capsule unchanged
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

@@ -529,7 +529,7 @@ private struct SampleDataBannerView: View {
         Button(sampleBannerExitLabel) { ble.exitDemo() }
             .font(ACABTheme.font(.subheadline, weight: .semibold))
             .foregroundStyle(ACABTheme.tint)
-            .frame(minWidth: 54, minHeight: 44)
+            .frame(minWidth: 54, minHeight: ACABTheme.hit)
             .contentShape(Rectangle())
             .accessibilityLabel("Exit Sample Data")
             .accessibilityHint("Returns to beacon setup")
@@ -594,7 +594,7 @@ private struct LinkRecoveryBannerView: View {
         Button("Stop Reconnecting") { ble.disconnect() }
             .font(ACABTheme.font(.footnote, weight: .semibold))
             .foregroundStyle(ACABTheme.dim)
-            .frame(minHeight: 44)
+            .frame(minHeight: ACABTheme.hit)
     }
 }
 
@@ -824,7 +824,7 @@ struct OfflineSyncBannerView: View {
                 .padding(.horizontal, 12).padding(.vertical, 4).frame(minHeight: 30)
                 .background(ACABTheme.tint, in: Capsule())
                 // 44pt hit target around the 30pt capsule; the drawn pill is unchanged.
-                .frame(minHeight: 44)
+                .frame(minHeight: ACABTheme.hit)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -835,7 +835,7 @@ struct OfflineSyncBannerView: View {
             Image(systemName: "xmark")
                 .font(ACABTheme.font(.footnote, weight: .bold))
                 .foregroundStyle(ACABTheme.dim)
-                .frame(width: 44, height: 44)
+                .frame(width: ACABTheme.hit, height: ACABTheme.hit)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

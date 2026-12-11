@@ -436,7 +436,7 @@ struct ChecklistView: View {
                 .foregroundStyle(ACABTheme.onAccent)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 16)
-                .frame(minHeight: 44)
+                .frame(minHeight: ACABTheme.hit)
                 .background(ACABTheme.tint,
                             in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
         }
@@ -450,7 +450,7 @@ struct ChecklistView: View {
                 .foregroundStyle(ACABTheme.tint)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 16)
-                .frame(minHeight: 44)
+                .frame(minHeight: ACABTheme.hit)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

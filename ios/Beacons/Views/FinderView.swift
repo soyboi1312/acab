@@ -43,7 +43,7 @@ struct FinderView: View {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
                             .font(ACABTheme.font(.body, weight: .semibold)).foregroundStyle(ACABTheme.text)
-                            .frame(width: 44, height: 44)
+                            .frame(width: ACABTheme.hit, height: ACABTheme.hit)
                             .background(ACABTheme.bg2, in: Circle())
                     }
                     .macCancelShortcut()

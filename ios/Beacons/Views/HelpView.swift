@@ -104,7 +104,7 @@ struct HelpView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 13)).foregroundStyle(ACABTheme.faint)
-                        .frame(width: 44, height: 44)
+                        .frame(width: ACABTheme.hit, height: ACABTheme.hit)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -112,7 +112,7 @@ struct HelpView: View {
             }
         }
         .padding(.horizontal, 12)
-        .frame(minHeight: 44)
+        .frame(minHeight: ACABTheme.hit)
         .background(ACABTheme.bg2, in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous)
             .strokeBorder(searchFocused ? ACABTheme.tint : ACABTheme.line, lineWidth: 1))
