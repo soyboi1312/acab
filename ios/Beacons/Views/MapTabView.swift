@@ -821,7 +821,18 @@ struct MapTabView: View {
     // -> Annotations -> content changed -> .automatic re-frames -> camera changed -> ...). That closes an
     // unbounded render loop that pegs the main thread (a cpu_resource spin, not a crash). A fixed fallback
     // region breaks the content->camera edge; `recenterButton` (the floating stack) drives the camera explicitly.
+    #if targetEnvironment(macCatalyst)
+    // The Mac starts on that region, not on .userLocation: the first onAppear (mapFed) places the
+    // camera, and follows the user only when no handoff or fit did. A Map made on .userLocation went
+    // back to following about 0.1 s after onAppear set a region (MapKit wrote .userLocation back into
+    // this binding), so a cold map ignored both the fit and the handoff and showed the user's own
+    // position (Mac Catalyst saved log, macOS 27.2, 2026-12-09). Mac only: iPhone has no such
+    // write-back, and there this start moved where a cold Open in Map came to rest (about 7% wider,
+    // the pin about 26 pt higher; iPhone 18 Pro Max simulator, iOS 27.2, 2026-12-09).
+    @State private var camera: MapCameraPosition = .region(MapTabView.fallbackRegion)
+    #else
     @State private var camera: MapCameraPosition = .userLocation(fallback: .region(MapTabView.fallbackRegion))
+    #endif
     static let fallbackRegion = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 32.7157, longitude: -117.1611),   // San Diego
         span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08))
@@ -2172,6 +2183,13 @@ struct MapTabView: View {
                     installFreshSnapshot()
                     fitToDetections()
                 }
+                #if targetEnvironment(macCatalyst)
+                // Nothing placed the camera: follow the user, as Locate does. Only while it still
+                // holds its starting region, so a map the user moved keeps its place on return.
+                if camera == .region(Self.fallbackRegion) {
+                    camera = .userLocation(fallback: .region(Self.fallbackRegion))
+                }
+                #endif
             }
             .onDisappear {
                 isMapVisible = false
