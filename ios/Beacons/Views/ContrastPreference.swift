@@ -78,6 +78,8 @@ struct WindowTraitApplier: UIViewRepresentable {
             #if targetEnvironment(macCatalyst)
             // The smallest Mac window: the sidebar beside the Log's list and details.
             window?.windowScene?.sizeRestrictions?.minimumSize = CGSize(width: 900, height: 600)
+            // The Log's Command- and Shift-clicks read their modifier keys from here.
+            if let w = window { MacInputModifiers.shared.install(on: w) }
             #endif
         }
     }

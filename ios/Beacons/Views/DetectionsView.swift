@@ -225,6 +225,20 @@ func logFocusSeed(pendingAll: Bool, pendingCategory: String?) -> LogFocusSeed? {
     return nil
 }
 
+/// The Log's selection on the Mac after a click or an arrow key lands on row `id`. A plain one
+/// selects that row alone. Command adds or removes it. Shift selects from the anchor (the last row
+/// picked without Shift) through it, in the order the rows are shown; with no anchor in the list
+/// it is a plain pick. Pure, and outside the Mac's code, so the tests (which run on an iPhone)
+/// cover it; only the Mac calls it.
+func logSelection(after id: String, command: Bool, shift: Bool, current: Set<String>,
+                  anchor: String?, shown: [String]) -> (selection: Set<String>, anchor: String?) {
+    if shift, let anchor, let a = shown.firstIndex(of: anchor), let b = shown.firstIndex(of: id) {
+        return (Set(shown[min(a, b)...max(a, b)]), anchor)
+    }
+    if command { return (current.symmetricDifference([id]), id) }
+    return ([id], id)
+}
+
 /// What the Log's unreadable-log notice shows: `notice` (BLEManager.unreadableLogNotice), or nil in
 /// sample data, where it never shows. Pure so AppReviewDataTests can pin the gate.
 /// TWIN: logUnreadableNotice in android LogScreen.kt.
@@ -274,6 +288,17 @@ struct DetectionsView: View {
         self.findToken = findToken
         self.exportToken = exportToken
     }
+    /// What the list itself has selected: at most the one row just clicked or just reached with
+    /// an arrow key (macCursorMoved). `selection` below is what the user has selected, which
+    /// Command and Shift make several rows: the list on Mac Catalyst selects several only in its
+    /// edit mode, with the iPhone's circles (macOS 27.2, 2026-12-09).
+    @State private var macCursor: Set<String> = []
+    /// The list's last write to `macCursor` (logList). Each one is a click or an arrow key.
+    @State private var macWrite = MacListWrite()
+    /// Where a Shift-click's range starts: the last row picked without Shift.
+    @State private var macAnchor: String?
+    /// What a row menu's action still has to ask or say (MacDetectionPrompts).
+    @State private var macPrompt: MacDetectionPrompt?
     #endif
     @State private var selection: Set<String> = []   // selected Detection.id
     @State private var exportFile: ExportFile?
@@ -649,7 +674,11 @@ struct DetectionsView: View {
                 Divider().overlay(ACABTheme.line)
                 ZStack {
                     ACABTheme.bg.ignoresSafeArea()
+                    #if targetEnvironment(macCatalyst)
+                    macDetailPane(snap)
+                    #else
                     detailPane
+                    #endif
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -689,6 +718,131 @@ struct DetectionsView: View {
         }
     }
 
+    /// The Log's list. In the Mac's two-pane it notes every write the list makes to its selection
+    /// in `macWrite`, which is how the app learns of a click or an arrow key (macCursorMoved);
+    /// everywhere else it is the plain list, with the same type as `List { }`.
+    private func logList<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        let rows = Binding<Set<String>>(get: { macCursor }, set: { (now: Set<String>) in
+            macWrite = MacListWrite(n: macWrite.n &+ 1, old: macCursor, new: now)
+            macCursor = now
+        })
+        return List(selection: hSize == .regular ? rows : nil, content: content)
+        #else
+        return List(content: content)
+        #endif
+    }
+
+    #if targetEnvironment(macCatalyst)
+    /// The selected rows that are in the list now, in the list's order.
+    private func macPicked(_ snap: LogSnapshot) -> [Detection] {
+        selection.isEmpty ? [] : snap.shown.filter { selection.contains($0.id) }
+    }
+
+    /// The list wrote `cursor` over `old`: a click or an arrow key (logSelection has the rule).
+    /// The details follow a single selection. What the list writes, measured 2026-12-10 on
+    /// macOS 27.2:
+    /// - a click writes the clicked row, also when the list already holds it;
+    /// - Command on the row the list holds writes no row (the list lets go of it);
+    /// - Shift on a row writes that row only while the list holds none, else some other row or
+    ///   none (so the body empties `macCursor` as soon as Shift goes down);
+    /// - an arrow key writes the next row, or the row the list had last when it holds none;
+    /// - Shift with an arrow key, while the list holds a row, writes the next row once, then no
+    ///   row, then a row again. Here the list holds none by then, and it writes the row it had
+    ///   last.
+    private func macCursorMoved(from old: Set<String>, to cursor: Set<String>, drawn shown: [Detection]) {
+        let last = MacInputModifiers.shared.recent()
+        // Command counts on a click only: with an arrow key it is not a selection gesture.
+        let command = last.keys.contains(.command) && !last.arrow, shift = last.keys.contains(.shift)
+        // After anything with Shift the list's row is emptied. A Shift-click reports its own row
+        // only while the list holds none, so a second Shift-click with the key still down should
+        // report its row too (not tried: the click tool lets go of the key between clicks).
+        if shift { macCursor = [] }
+        // ponytail: Shift with an arrow key selects nothing. What the list writes for it is no
+        // range, and a range by hand needs the key's direction.
+        if shift, last.arrow { return }
+        guard let id = cursor.first ?? (command ? old.first : nil) else { return }
+        let ids = shown.map(\.id)
+        // No range from an anchor that a seeded lens or Mute N left behind with nothing selected.
+        let current = selection.intersection(ids)
+        let next = logSelection(after: id, command: command, shift: shift, current: current,
+                                anchor: current.isEmpty ? nil : macAnchor, shown: ids)
+        selection = next.selection
+        macAnchor = next.anchor
+        selectedDetail = selection.count == 1 ? shown.first { $0.id == selection.first } : nil
+    }
+
+    /// The right pane: the dossier of the one selected row, or what can be done with several.
+    @ViewBuilder
+    private func macDetailPane(_ snap: LogSnapshot) -> some View {
+        let picked = selection.count > 1 ? macPicked(snap) : []
+        Group {
+            if picked.count > 1 { macSeveralPane(picked) } else { detailPane }
+        }
+        // Rows that a filter, a search or the log's cap took out of the list leave the selection
+        // with them, so the count and Mute never cover a row that is not on screen.
+        .onChange(of: picked.count) { (_: Int, count: Int) in
+            guard selection.count > 1, count != selection.count else { return }
+            selection = Set(picked.map(\.id))
+            selectedDetail = picked.count == 1 ? picked.first : nil
+        }
+    }
+
+    private func macSeveralPane(_ picked: [Detection]) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: "checklist").font(ACABTheme.font(.largeTitle)).foregroundStyle(ACABTheme.faint)
+            Text("\(picked.count) detections selected")
+                .font(ACABTheme.font(.headline)).foregroundStyle(ACABTheme.dim)
+            HStack(spacing: 10) {
+                Button(action: ignoreSelected) {
+                    macButtonFace("Mute \(picked.count)", ink: ACABTheme.text, fill: ACABTheme.bg2)
+                }
+                Button { macExport(picked) } label: {
+                    macButtonFace("Export \(picked.count) Rows…", ink: ACABTheme.text, fill: ACABTheme.bg2)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(40)
+    }
+
+    /// The rows as an export reads them, in the list's order: the frozen ones while paused.
+    private func macRows(_ picked: [Detection]) -> [BLEManager.CSVRowInput] {
+        let base = (paused ? frozenExport : nil) ?? ble.detectionExportSnapshot()
+        let byID = Dictionary(base.rows.map { ($0.d.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return picked.compactMap { byID[$0.id] }
+    }
+
+    /// A CSV file of just these rows. It keeps their locations, as every exported file does.
+    private func macExport(_ picked: [Detection]) {
+        let base = (paused ? frozenExport : nil) ?? ble.detectionExportSnapshot()
+        export(.csv, snapshot: BLEManager.DetectionExportSnapshot(rows: macRows(picked), unseenIDs: base.unseenIDs),
+               qualifier: "SELECTED")
+    }
+
+    /// A row's right-click menu. On one of several selected rows it acts on all of them; on any
+    /// other row it acts on that row and leaves the selection alone. The list's own selection is
+    /// never more than one row (macCursor), so `ids` is the row under the pointer.
+    @ViewBuilder
+    private func macRowMenu(for ids: Set<String>, in snap: LogSnapshot) -> some View {
+        if let id = ids.first, let d = snap.shown.first(where: { $0.id == id }) {
+            let picked = selection.count > 1 && selection.contains(id) ? macPicked(snap) : []
+            if picked.count > 1 {
+                Button("Mute \(picked.count)", systemImage: "bell.slash", action: ignoreSelected)
+                Button("Copy \(picked.count) Rows", systemImage: "doc.on.doc") {
+                    macCopyPrivately(BLEManager.macRowsText(macRows(picked)))
+                }
+                Button("Export \(picked.count) Rows…", systemImage: "square.and.arrow.up") { macExport(picked) }
+            } else {
+                MacDetectionMenu(detection: d, ble: ble, prompt: $macPrompt)
+                Button("Copy Row", systemImage: "tablecells") {
+                    macCopyPrivately(BLEManager.macRowsText(macRows([d])))
+                }
+            }
+        }
+    }
+    #endif
     /// Scroll anchor for the top of the master list, parked on the scope picker row; when the
     /// unreadable-log notice or buffer-health banners lead the list, the seed scrolls to the first
     /// of them instead (noticeAnchorID, or the first banner's own ForEach id).
@@ -762,7 +916,7 @@ struct DetectionsView: View {
     /// the empty state (Android's "log-footer" item follows both the rows and "log-nomatch").
     private func masterList(_ snap: LogSnapshot) -> some View {
         ScrollViewReader { proxy in
-            List {
+            logList {
                 // One-shot: the launch load moved an unreadable saved log aside
                 // (BLEManager.unreadableLogNotice), drawn like the banners below until dismissed or
                 // a real Clear Log. Never in sample data (logUnreadableNotice).
@@ -814,6 +968,38 @@ struct DetectionsView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            #if targetEnvironment(macCatalyst)
+            .onChange(of: macWrite) { (_: MacListWrite, wrote: MacListWrite) in
+                // In the order the rows are drawn, which is what a Shift range covers: under
+                // Newest that is section by section, not the lens's own order.
+                macCursorMoved(from: wrote.old, to: wrote.new,
+                               drawn: sortOrder == .newest ? snap.sections.flatMap { $0.rows } : snap.shown)
+            }
+            // A Shift-click reports the clicked row only while the list holds no row.
+            // ponytail: every Shift press this window sees empties the list's row, also one that
+            // no click follows. The next plain arrow key then writes the row the list had last
+            // (seen live) and the key after it moves. A Shift that went down in another app is not
+            // seen here, so the first Shift-click after it should pick a wrong range or nothing
+            // (from the measured rules, not tried). A range by hand from the arrow key's own
+            // direction would let the list keep its row; that direction is not read yet.
+            .onReceive(NotificationCenter.default.publisher(for: MacInputModifiers.shiftDown)) { (_: Notification) in
+                macCursor = []
+            }
+            // The list's own row is only ever a row the app shows selected: whatever else ends
+            // that selection (a lens from Status, Mute N, a row the log dropped) empties it.
+            .onChange(of: selection) { (_: Set<String>, now: Set<String>) in
+                if !macCursor.isSubset(of: now) { macCursor = [] }
+            }
+            .onChange(of: selectedDetail?.id) { (_: String?, open: String?) in
+                if open == nil, selection.count == 1 { selection = [] }
+            }
+            // The recognizer that reads Command and Shift, on whichever window holds this Log
+            // (the saved-log sheet has its own).
+            .background(WindowTraitApplier())
+            .contextMenu(forSelectionType: String.self) { (ids: Set<String>) in
+                macRowMenu(for: ids, in: snap)
+            }
+            #endif
             .scrollContentBackground(.hidden)
             .background(ACABTheme.bg)
             // Inside .searchable on purpose: dismissSearch is only readable by a view that the
@@ -961,6 +1147,7 @@ struct DetectionsView: View {
             consumeLogFocus()
         }
         #if targetEnvironment(macCatalyst)
+        .modifier(MacDetectionPrompts(prompt: $macPrompt, ble: ble))
         // A Mac saves the file where the user picks; the share menu has no Save.
         .fileMover(isPresented: Binding(get: { exportFile != nil },
                                         set: { if !$0 { exportFile = nil } }),
@@ -1187,6 +1374,17 @@ struct DetectionsView: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? .isSelected : [])
         } else if hSize == .regular {
+            #if targetEnvironment(macCatalyst)
+            // A bare row, not a button: the list takes the click and the arrow keys (logList), and
+            // a button would take the click from it. Every selected row gets the bar and the trait.
+            DetectionRow(detection: d, timeBasis: basis, isMuted: ble.isIgnored(d))
+                .overlay(alignment: .leading) {
+                    if selection.contains(d.id) {
+                        Rectangle().fill(ACABTheme.tint).frame(width: 3)
+                    }
+                }
+                .accessibilityAddTraits(selection.contains(d.id) ? .isSelected : [])
+            #else
             // Two-pane: rows select the right dossier instead of pushing. The selected row keeps
             // the bg2 text surface and gets a leading tint bar (a non-text mark) plus the
             // isSelected trait, its spoken form.
@@ -1200,6 +1398,7 @@ struct DetectionsView: View {
                 }
             }
             .accessibilityAddTraits(selectedDetail?.id == d.id ? .isSelected : [])
+            #endif
         } else {
             // Value-based nav: the destination is built ONCE on tap (via navigationDestination),
             // not eagerly per row. A closure-NavigationLink here would materialize a full
@@ -1381,7 +1580,13 @@ struct DetectionsView: View {
     }
 
     private func ignoreSelected() {
+        #if targetEnvironment(macCatalyst)
+        // Rows can be selected while the feed is paused here, and a paused row may have left the
+        // store since: mute the rows that are listed and counted.
+        let picks = (paused ? frozenRows : ble.logDetections).filter { selection.contains($0.id) }
+        #else
         let picks = ble.logDetections.filter { selection.contains($0.id) }
+        #endif
         let refused = ble.ignoreDevices(picks)
         // Per list entry, as ignoreDevices dedupes and refuses: cams on one address are separate
         // devices, and per address three of them read "1 device muted".
@@ -1614,6 +1819,16 @@ struct LogToolsMenu: View {
             UIAction(title: "GPX, for Maps", image: symbol("mappin.and.ellipse")) { _ in export(.gpx) },
         ])
         // Bulk-mute acts on retained Log rows, so select mode starts from the live feed.
+        #if targetEnvironment(macCatalyst)
+        // No Select on the Mac: rows are selected in the list itself, several with Command or
+        // Shift, and Mute for them is in the right pane and the right-click menu.
+        let actions = UIMenu(title: "", options: .displayInline, children: [
+            UIAction(title: paused ? "Resume Live Feed" : "Pause Live Feed",
+                     image: symbol(paused ? "play.fill" : "pause.fill")) { _ in setPaused(!paused) },
+            UIAction(title: "Mark Seen", image: symbol("checkmark")) { _ in markSeen() },
+            exportMenu,
+        ])
+        #else
         let actions = UIMenu(title: "", options: .displayInline, children: [
             UIAction(title: paused ? "Resume Live Feed" : "Pause Live Feed",
                      image: symbol(paused ? "play.fill" : "pause.fill")) { _ in setPaused(!paused) },
@@ -1621,6 +1836,7 @@ struct LogToolsMenu: View {
             UIAction(title: "Mark Seen", image: symbol("checkmark")) { _ in markSeen() },
             exportMenu,
         ])
+        #endif
         let clearItem = UIAction(title: demoMode ? "Clear Sample" : "Clear Log", image: symbol("trash"),
                                  attributes: .destructive) { _ in clear() }
         return [sort, filters, actions, UIMenu(title: "", options: .displayInline, children: [clearItem])]
@@ -1654,9 +1870,27 @@ private struct LogToolsMenuButton: UIViewRepresentable {
         button.showsMenuAsPrimaryAction = true
         button.tintColor = UIColor(ACABTheme.tint)   // dynamic: follows the high-contrast trait
         let coordinator = context.coordinator
+        #if targetEnvironment(macCatalyst)
+        button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak coordinator, weak button] done in
+            done(coordinator?.menu.menuElements() ?? [])
+            // Mac mode draws the button as a pull-down, and a pull-down whose menu has opened
+            // once loses its icon (macOS 27.2, seen 2026-12-10). Giving it its menu and its icon
+            // again brings the icon back. The default run-loop mode waits out the menu's own
+            // event loop, so this runs when the menu has closed, not under it.
+            RunLoop.main.perform(inModes: [.default]) {
+                guard let button, let menu = button.menu else { return }
+                button.menu = nil
+                button.menu = menu
+                button.setImage(nil, for: .normal)
+                button.setImage(LogToolsMenuButton.icon(for: UIApplication.shared.preferredContentSizeCategory),
+                                for: .normal)
+            }
+        }])
+        #else
         button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak coordinator] done in
             done(coordinator?.menu.menuElements() ?? [])
         }])
+        #endif
         return button
     }
 

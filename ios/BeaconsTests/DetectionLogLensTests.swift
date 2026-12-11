@@ -305,6 +305,28 @@ final class DetectionLogLensTests: XCTestCase {
                        .clearFilters)
     }
 
+    /// The Mac Log's click rule. FAILS if a plain click keeps other rows, Command stops toggling,
+    /// or Shift measures its range by anything but the shown order from the anchor.
+    func testLogSelectionFollowsPlainCommandAndShiftClicks() {
+        let shown = ["a", "b", "c", "d", "e"]
+        var s = logSelection(after: "b", command: false, shift: false, current: ["d", "e"], anchor: "d", shown: shown)
+        XCTAssertEqual(s.selection, ["b"]); XCTAssertEqual(s.anchor, "b")
+        s = logSelection(after: "d", command: true, shift: false, current: s.selection, anchor: s.anchor, shown: shown)
+        XCTAssertEqual(s.selection, ["b", "d"]); XCTAssertEqual(s.anchor, "d")
+        s = logSelection(after: "d", command: true, shift: false, current: s.selection, anchor: s.anchor, shown: shown)
+        XCTAssertEqual(s.selection, ["b"], "Command on a selected row removes it")
+        s = logSelection(after: "a", command: false, shift: true, current: s.selection, anchor: "d", shown: shown)
+        XCTAssertEqual(s.selection, ["a", "b", "c", "d"], "upwards from the anchor"); XCTAssertEqual(s.anchor, "d")
+        s = logSelection(after: "e", command: false, shift: true, current: s.selection, anchor: s.anchor, shown: shown)
+        XCTAssertEqual(s.selection, ["d", "e"], "a second Shift-click re-measures from the same anchor")
+        // An anchor that left the list: Shift is a plain pick.
+        s = logSelection(after: "c", command: false, shift: true, current: ["a"], anchor: "gone", shown: shown)
+        XCTAssertEqual(s.selection, ["c"]); XCTAssertEqual(s.anchor, "c")
+        // No anchor, as after Mute N emptied the selection: the same.
+        s = logSelection(after: "e", command: false, shift: true, current: [], anchor: nil, shown: shown)
+        XCTAssertEqual(s.selection, ["e"]); XCTAssertEqual(s.anchor, "e")
+    }
+
     func testLogScopeSegmentLabelCountsOnlyActiveAndNew() {
         XCTAssertEqual(logScopeSegmentLabel(.active, count: 3), "active \u{00B7} 3")
         XCTAssertEqual(logScopeSegmentLabel(.new, count: 0), "new \u{00B7} 0")

@@ -842,6 +842,13 @@ struct MapTabView: View {
     #if targetEnvironment(macCatalyst)
     /// A sheet around this tab whose own Esc must wait while the details pane is open (SavedLogTabs).
     @Environment(\.macEscapeClaims) private var escapeClaims
+    /// A clicked cluster, whose members list in the pane beside the map (mapLayout). The Mac never
+    /// sets `cluster`, so the member sheet never opens here.
+    @State private var macCluster: Cluster?
+    /// The Map options popover on the layers button; the Mac never sets `showMapOptions`.
+    @State private var macMapOptions = false
+    /// What a pin menu's action still has to ask or say (MacDetectionPrompts).
+    @State private var macPrompt: MacDetectionPrompt?
     #endif
     @State private var cluster: Cluster?         // tapped multi-member bubble (drives the picker sheet)
     @State private var showALPRInfo = false      // tapped a known-ALPR dot: show the shared credit callout (one overlay, never a per-dot popover)
@@ -1916,6 +1923,14 @@ struct MapTabView: View {
                 DeferredView { DetectionDetailView(detection: d, embedded: true).id(d.id) }
                     .frame(width: 400)
                     .background(ACABTheme.bg)
+            } else if let c = macCluster {
+                // A clicked cluster's members in the same pane. A member's row opens its dossier
+                // here, in the list's place (body clears the list when a dossier opens).
+                Divider()
+                MacClusterPane(cluster: c, onPick: { (d: Detection) in selected = d },
+                               onEmpty: { macCluster = nil })
+                    .frame(width: 400)
+                    .background(ACABTheme.bg)
             }
             #endif
         }
@@ -1927,8 +1942,13 @@ struct MapTabView: View {
         // join the bar instead (mapBarButtons), with the dossier pane's close button (iPhone Duo, the Mac). The inline
         // bar gives the map back the large title's height. At accessibility sizes the system bar
         // stays inline: a large title alone costs the map about 100pt there.
+        #if targetEnvironment(macCatalyst)
+        .tabHeader("Map", accessibilityTitleMode: .inline,
+                   showsTrailing: hasVerticalBar || selected != nil || macCluster != nil) { mapBarButtons }
+        #else
         .tabHeader("Map", accessibilityTitleMode: .inline,
                    showsTrailing: hasVerticalBar || (dossierInPane && selected != nil)) { mapBarButtons }
+        #endif
     }
 
     private func mapRegion(_ snap: MapSnapshot) -> some View {
@@ -2097,11 +2117,20 @@ struct MapTabView: View {
     /// buttons; the legend's download state is spoken, not badged.
     @ViewBuilder
     private var mapBarButtons: some View {
+        #if targetEnvironment(macCatalyst)
+        // One close button for whatever the pane shows: a dossier, or a cluster's member list.
+        if selected != nil || macCluster != nil {
+            Button { selected = nil; macCluster = nil } label: { Image(systemName: "xmark") }
+                .macCancelShortcut()
+                .accessibilityLabel(selected != nil ? "close details" : "close list")
+        }
+        #else
         if dossierInPane && selected != nil {
             Button { selected = nil } label: { Image(systemName: "xmark") }
                 .macCancelShortcut()
                 .accessibilityLabel("close details")
         }
+        #endif
         if hasVerticalBar {
             legendSpoken(Button { setLegendExpanded(!legendExpanded) } label: {
                 Image(systemName: "info.circle")
@@ -2242,6 +2271,9 @@ struct MapTabView: View {
             .onReceive(NotificationCenter.default.publisher(for: MapFocus.notification)) { _ in
                 guard receivesMapFocus else { return }
                 selected = nil
+                #if targetEnvironment(macCatalyst)
+                macCluster = nil
+                #endif
                 consumePendingFocus()
             }
             // The tabs went under the connect screen: this Map's own sheets go with them. A dossier
@@ -2249,6 +2281,9 @@ struct MapTabView: View {
             // receiving, the unread slot steered the next Map to open (the saved log's, or this one).
             .onChange(of: receivesMapFocus) { (_: Bool, receives: Bool) in
                 if !receives { selected = nil; cluster = nil }
+                #if targetEnvironment(macCatalyst)
+                if !receives { macCluster = nil; macMapOptions = false }
+                #endif
             }
             // WATCHED exists only while at least one located row belongs to it. If an unstar or
             // eviction removes the final member, drop the lens before its chip disappears.
@@ -2324,9 +2359,24 @@ struct MapTabView: View {
     var body: some View {
         #if targetEnvironment(macCatalyst)
         NavigationStack { mapContentHooks }
-            .onChange(of: selected != nil, initial: true) { (_: Bool, open: Bool) in
+            // The pane's close button and the options popover take Esc before a sheet around
+            // this tab does.
+            .onChange(of: selected != nil || macCluster != nil || macMapOptions, initial: true) { (_: Bool, open: Bool) in
                 escapeClaims?.wrappedValue.mapPane = open
             }
+            // A dossier takes the pane from a member list, whatever opened it.
+            .onChange(of: selected?.id) { (_: String?, id: String?) in
+                if id != nil { macCluster = nil }
+            }
+            // As the sheets do elsewhere (mapPresented): they close the legend card.
+            .onChange(of: macCluster != nil || macMapOptions) { (_: Bool, presenting: Bool) in
+                if presenting && legendExpanded { legendExpanded = false }
+            }
+            // The member list is of the pins as they were clicked: another chip or scope redraws
+            // the pins, so it closes.
+            .onChange(of: filter) { (_: String?, _: String?) in macCluster = nil }
+            .onChange(of: historyScopeRaw) { (_: String, _: String) in macCluster = nil }
+            .modifier(MacDetectionPrompts(prompt: $macPrompt, ble: ble))
         #else
         NavigationStack { mapContentHooks }
         #endif
@@ -2518,7 +2568,12 @@ struct MapTabView: View {
                                 .orderedMemberIDs(lastSeen: { ble.lastSeenDate(for: $0) })
                                 .compactMap { ble.detection(for: $0) }
                             if !members.isEmpty {
+                                #if targetEnvironment(macCatalyst)
+                                selected = nil
+                                macCluster = Cluster(id: p.id, coord: p.coord, members: members)
+                                #else
                                 cluster = Cluster(id: p.id, coord: p.coord, members: members)
+                                #endif
                             }
                         }
                     } label: {
@@ -2536,6 +2591,9 @@ struct MapTabView: View {
                     .accessibilityHint(p.count == 1
                                        ? "Opens detection details"
                                        : "Opens the detections at this spot")
+                    #if targetEnvironment(macCatalyst)
+                    .contextMenu { if p.count == 1 { macPinMenu(p.leadID) } }
+                    #endif
                 }
             }
             // Clusterable hits: grid-clustered bubbles. A lone member renders as a normal
@@ -2555,11 +2613,19 @@ struct MapTabView: View {
                             .contentShape(Rectangle())
                             .accessibilityLabel(c.accessibilityLabel)
                             .accessibilityHint("Opens detection details")
+                            #if targetEnvironment(macCatalyst)
+                            .contextMenu { macPinMenu(onlyID) }
+                            #endif
                     } else {
                         Button {
                             let members = c.memberIDs.compactMap { ble.detection(for: $0) }
                             if !members.isEmpty {
+                                #if targetEnvironment(macCatalyst)
+                                selected = nil
+                                macCluster = Cluster(id: c.id, coord: c.coord, members: members)
+                                #else
                                 cluster = Cluster(id: c.id, coord: c.coord, members: members)
+                                #endif
                             }
                         } label: {
                             ClusterBubble(count: c.memberCount, uniformType: c.uniformType)
@@ -3028,14 +3094,33 @@ struct MapTabView: View {
     /// words as Android's stateDescription on its layers button.
     private var settingsButton: some View {
         mapOptionsSpoken(Button {
+            #if targetEnvironment(macCatalyst)
+            macMapOptions = true
+            #else
             showMapOptions = true
+            #endif
         } label: {
             mapControlFace("square.2.layers.3d")
         }
         .buttonStyle(.plain))
         .accessibilityShowsLargeContentViewer()
+        #if targetEnvironment(macCatalyst)
+        // The Mac: the options in a popover on the button, not a sheet over the map.
+        .popover(isPresented: $macMapOptions) {
+            mapOptionsSheet.presentationCompactAdaptation(.popover)
+        }
+        #endif
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// A single pin's right-click menu, the same as a Log row's. Built when the pins are drawn:
+    /// a row that leaves the log afterwards keeps its menu, on the row as drawn (MacDetectionMenu),
+    /// until the next snapshot takes the pin away.
+    @ViewBuilder
+    private func macPinMenu(_ id: String) -> some View {
+        if let d = ble.detection(for: id) { MacDetectionMenu(detection: d, ble: ble, prompt: $macPrompt) }
+    }
+    #endif
     /// The Map options button's spoken name, value and hint: one copy for the floating button
     /// and the vertical-bar item (mapBarButtons). The drift check's "ALPR layer words" rule pins
     /// these words here once.
@@ -3171,16 +3256,32 @@ struct MapTabView: View {
             .background(ACABTheme.bg)
             .navigationTitle("Map options")
             .navigationBarTitleDisplayMode(.inline)
+            #if targetEnvironment(macCatalyst)
+            // In the Mac's popover (settingsButton): no bar and no Done. A click outside closes
+            // it, and so does Esc, through a button nobody sees.
+            .toolbar(.hidden, for: .navigationBar)
+            .background {
+                Button("Close") { macMapOptions = false; showMapOptions = false }
+                    .keyboardShortcut(.cancelAction)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { showMapOptions = false }
                         .macCancelShortcut()
                 }
             }
+            #endif
         }
         .tint(ACABTheme.tint)
         .preferredColorScheme(.dark)
+        #if targetEnvironment(macCatalyst)
+        .frame(width: 380, height: 420)
+        #else
         .macWindowSheet(maxWidth: 640)
+        #endif
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(ACABTheme.bg)
@@ -4822,3 +4923,46 @@ private struct ClusterListSheet: View {
         .presentationBackground(ACABTheme.bg)
     }
 }
+#if targetEnvironment(macCatalyst)
+
+/// The Mac's list of a clicked cluster's members, in the pane beside the map where a pin's
+/// dossier shows (mapLayout), not in a sheet. The rows and their order are ClusterListSheet's;
+/// the pane is closed from the header's close button (mapBarButtons).
+private struct MacClusterPane: View {
+    let cluster: Cluster
+    let onPick: (Detection) -> Void
+    let onEmpty: () -> Void
+    @EnvironmentObject var ble: BLEManager
+
+    var body: some View {
+        // The members as they are now, by the map's own rule: a row that left the log or was
+        // muted since the click goes with its pin. The pane stays beside a live map, unlike the
+        // sheet this list is elsewhere.
+        let rows = cluster.members.compactMap { ble.detection(for: $0.id) }.filter { !ble.isIgnored($0) }
+        List {
+            Section {
+                ForEach(rows, id: \.id) { d in
+                    Button { onPick(d) } label: {
+                        DetectionRow(detection: d, timeBasis: ble.timeBasis(for: d.id))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .listRowBackground(ACABTheme.bg2)
+            } header: {
+                HStack {
+                    Kicker("CLUSTERED AT THIS SPOT")
+                    Spacer(minLength: 8)
+                    Text("\(rows.count) here")
+                        .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim).textCase(nil)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(ACABTheme.bg)
+        .onChange(of: rows.isEmpty, initial: true) { (_: Bool, empty: Bool) in if empty { onEmpty() } }
+    }
+}
+#endif

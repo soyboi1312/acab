@@ -440,7 +440,14 @@ struct DetectionDetailView: View {
         }
         .onReceive(followTick) { _ in refreshFollow(); refreshALPRMatch() }
         .onReceive(staleTick) { now = $0 }
+        #if targetEnvironment(macCatalyst)
+        // A sheet on the Mac: the finder is one readout, not a screen to fill the window with.
+        .sheet(isPresented: $showFinder) {
+            FinderView(detection: d).environmentObject(ble).macFittedSheet(width: 480)
+        }
+        #else
         .fullScreenCover(isPresented: $showFinder) { FinderView(detection: d).environmentObject(ble) }
+        #endif
         // The dialogs hang off the List, not off the rows that open them: a presentation
         // attached to a List row does not present while that row is scrolled away, and Watch
         // can be tapped from the CONFIRM IT star row with the action row off screen, while the
@@ -453,7 +460,7 @@ struct DetectionDetailView: View {
             Button("Watch Anyway") { ble.watchDevice(d) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(watchWarningBody)
+            Text(Self.watchWarningBody(for: d.type))
         }
         .confirmationDialog("Mute this device", isPresented: $showMuteOptions,
                             titleVisibility: .visible) {
@@ -473,7 +480,7 @@ struct DetectionDetailView: View {
         .alert("Watchlist full", isPresented: $ble.watchlistFull) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("The watchlist holds up to 256 entries, and a drone or a body cam with a serial number takes two. Stop watching one before adding another.")
+            Text(Self.watchlistFullText)
         }
     }
 
@@ -592,12 +599,28 @@ struct DetectionDetailView: View {
         Section {
             EmptyView()
         } footer: {
+            #if targetEnvironment(macCatalyst)
+            // Mute… and Change are pull-downs on the Mac, and a menu has no message: what a mute
+            // does, and the caveats for this device, are a footnote under the keys instead.
+            VStack(alignment: .leading, spacing: 10) {
+                layout {
+                    watchButton
+                    ignoreButton
+                }
+                Text(muteExplanation)
+                    .font(ACABTheme.font(.footnote)).foregroundStyle(ACABTheme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .textCase(nil)
+            .listRowInsets(EdgeInsets())
+            #else
             layout {
                 watchButton
                 ignoreButton
             }
             .textCase(nil)
             .listRowInsets(EdgeInsets())
+            #endif
         }
         if let rule = muteRule { mutedStateSection(rule) }
     }
@@ -1514,9 +1537,13 @@ struct DetectionDetailView: View {
                 // localOnly keeps the MAC off Universal Clipboard (no sync to other devices) and the
                 // 60s expiry auto-clears it, so a copied surveillance-gear MAC doesn't linger on the
                 // pasteboard or leak to a paired Mac/iPad.
+                #if targetEnvironment(macCatalyst)
+                macCopyPrivately(d.mac)
+                #else
                 UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: d.mac]],
                                               options: [.localOnly: true,
                                                         .expirationDate: Date().addingTimeInterval(60)])
+                #endif
                 withAnimation(reduceMotion ? nil : Animation.default) { copied = true }
             } label: {
                 Label(copied ? "Copied" : "Copy MAC Address",
@@ -1547,15 +1574,20 @@ struct DetectionDetailView: View {
         if ble.isWatched(d) { ble.unwatch(d); return }
         // ask first, mirror Android. Not for a row starred by its id: that star does not depend on
         // the address, so the warning would be false.
-        if d.idKey == nil, d.addressIsRandomized { confirmRandomWatch = true; return }
+        if Self.watchNeedsConfirm(d) { confirmRandomWatch = true; return }
         ble.watchDevice(d)
     }
+
+    /// The rotating-address test, the confirm's text and the full-list text are static so that a
+    /// menu outside this page (the Mac's row and pin menus) asks and says the same things.
+    static func watchNeedsConfirm(_ d: Detection) -> Bool { d.idKey == nil && d.addressIsRandomized }
+    static let watchlistFullText = "The watchlist holds up to 256 entries, and a drone or a body cam with a serial number takes two. Stop watching one before adding another."
 
     /// Body copy for the star confirm, selected by type so the user gets the ONE fact that applies
     /// to what they tapped. Order matters: tracker first, then Desert nearby-device, then the
     /// generic randomized case, so exactly one message is chosen.
-    private var watchWarningBody: String {
-        switch d.type {
+    static func watchWarningBody(for type: DeviceType) -> String {
+        switch type {
         case .tracker:
             // A SEPARATED tag holds its address ~24h (IETF DULT requires it, so that unwanted-
             // tracking detectors can accumulate evidence), rolling around 4am. So the star DOES
@@ -1598,6 +1630,24 @@ struct DetectionDetailView: View {
     /// it in one tap. The rule's state and Change sit in `mutedStateSection` under the row.
     private var ignoreButton: some View {
         let muted = muteRule != nil
+        #if targetEnvironment(macCatalyst)
+        // The scopes are a pull-down on the key, as a Mac button that needs a choice has. It
+        // stays open under the live feed (macOS 27.2, 2026-12-09).
+        return Group {
+            if muted {
+                Button { ble.unignore(d) } label: {
+                    actionLabel("Unmute", systemImage: "bell.slash.fill", on: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isSelected)
+            } else {
+                Menu { muteOptionButtons } label: {
+                    actionLabel("Mute…", systemImage: "bell.slash", on: false)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        #else
         return Button {
             if muted { ble.unignore(d) } else { showMuteOptions = true }
         } label: {
@@ -1606,6 +1656,7 @@ struct DetectionDetailView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(muted ? .isSelected : [])
+        #endif
     }
 
     private func mutedStateSection(_ rule: IgnoredDevice) -> some View {
@@ -1630,12 +1681,22 @@ struct DetectionDetailView: View {
                 }
             }
             .accessibilityElement(children: .combine)
+            #if targetEnvironment(macCatalyst)
+            Menu { muteOptionButtons } label: {
+                Text("Change")
+                    .font(ACABTheme.font(.body)).foregroundStyle(ACABTheme.tint)
+                    .frame(maxWidth: .infinity, minHeight: ACABTheme.hit, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            #else
             Button { showMuteOptions = true } label: {
                 Text("Change")
                     .font(ACABTheme.font(.body)).foregroundStyle(ACABTheme.tint)
                     .frame(maxWidth: .infinity, minHeight: ACABTheme.hit, alignment: .leading)
                     .contentShape(Rectangle())
             }
+            #endif
         }
         .listRowBackground(ACABTheme.bg2)
     }
@@ -1665,7 +1726,12 @@ struct DetectionDetailView: View {
                 ble.requestLocationForPlaceMute()
             }
         }
+        #if targetEnvironment(macCatalyst)
+        // These are the items of the Mac's Mute… and Change pull-downs. No Cancel item: a menu
+        // closes by itself.
+        #else
         Button("Cancel", role: .cancel) {}
+        #endif
     }
 
     /// Android-parity headline (MutedStateRows in DetailScreen.kt): only an ACTIVE rule may say
@@ -1723,7 +1789,14 @@ struct DetectionDetailView: View {
             showMuteOptions = false
             return
         }
-        switch ble.muteRefusal(for: d, scope: scope) {
+        muteError = Self.muteRefusalText(ble.muteRefusal(for: d, scope: scope))
+    }
+
+    /// The sentence for each refusal. Static, so a menu outside this page says the same words;
+    /// the local keeps the name of the page's alert state the sentences are assigned to.
+    static func muteRefusalText(_ refusal: MuteRefusal) -> String {
+        let muteError: String
+        switch refusal {
         case .unstorableAddress:
             muteError = "This address can't be stored by the beacon, so it can't be muted. Turn off its category instead."
         case .locationNeeded:
@@ -1731,5 +1804,6 @@ struct DetectionDetailView: View {
         case .listFull:
             muteError = "The muted-device list is full. Unmute another device and try again."
         }
+        return muteError
     }
 }

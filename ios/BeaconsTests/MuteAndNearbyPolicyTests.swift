@@ -172,6 +172,21 @@ final class MuteAndNearbyPolicyTests: XCTestCase {
 
     // MARK: - Mute and watch identity for rows that carry an id
 
+    /// The Mac's row and pin menus mute and watch through these statics of the details page.
+    /// FAILS if a refusal loses its sentence, or the rotating-address test stops telling a row
+    /// watched by its id (no prompt) from one watched by a locally administered address.
+    func testDetailsPageRulesAnswerForAMenu() throws {
+        let texts = [MuteRefusal.unstorableAddress, .locationNeeded, .listFull]
+            .map(DetectionDetailView.muteRefusalText)
+        XCTAssertEqual(Set(texts).count, 3, "one sentence per refusal")
+        XCTAssertTrue(texts[0].contains("can't be stored"))
+        XCTAssertTrue(texts[1].contains("50 meters"))
+        XCTAssertTrue(texts[2].contains("list is full"))
+        XCTAssertTrue(DetectionDetailView.watchNeedsConfirm(try wireRow(type: 7, mac: "c2:10:20:30:40:51", id: nil)))
+        XCTAssertFalse(DetectionDetailView.watchNeedsConfirm(try wireRow(type: 3, mac: "c2:10:20:30:40:50", id: "X6039A7K2")))
+        XCTAssertFalse(DetectionDetailView.watchNeedsConfirm(try wireRow(type: 7, mac: "00:10:20:30:40:51", id: nil)))
+    }
+
     private func wireRow(type: Int, mac: String, id: String?) throws -> Detection {
         var json: [String: Any] = ["t": type, "s": 0, "meth": 7, "c": 90, "mac": mac, "rssi": -70, "n": 1]
         if let id { json["id"] = id }

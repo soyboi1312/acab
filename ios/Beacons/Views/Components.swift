@@ -1420,27 +1420,29 @@ struct MacSheetButtons: View {
     var body: some View {
         HStack(spacing: 10) {
             Spacer(minLength: 0)
-            Button(action: cancel) { face(cancelTitle ?? defaultTitle, ink: ACABTheme.text, fill: ACABTheme.bg2) }
+            Button(action: cancel) { macButtonFace(cancelTitle ?? defaultTitle, ink: ACABTheme.text, fill: ACABTheme.bg2) }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
                 .opacity(cancelTitle == nil ? 0 : 1)
                 .allowsHitTesting(cancelTitle != nil)
                 .accessibilityHidden(cancelTitle == nil)
-            Button(action: defaultAction) { face(defaultTitle, ink: ACABTheme.onAccent, fill: ACABTheme.tint) }
+            Button(action: defaultAction) { macButtonFace(defaultTitle, ink: ACABTheme.onAccent, fill: ACABTheme.tint) }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.defaultAction)
         }
     }
 
-    private func face(_ title: String, ink: Color, fill: Color) -> some View {
-        Text(title)
-            .font(ACABTheme.font(.body, weight: .semibold))
-            .foregroundStyle(ink)
-            .padding(.horizontal, 16)
-            .frame(minWidth: 76, minHeight: ACABTheme.hit)
-            .background(fill, in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
-            .contentShape(Rectangle())
-    }
+}
+
+/// The face of a Mac button the app draws itself (MacSheetButtons, the Log's several-rows pane).
+@MainActor func macButtonFace(_ title: String, ink: Color, fill: Color) -> some View {
+    Text(title)
+        .font(ACABTheme.font(.body, weight: .semibold))
+        .foregroundStyle(ink)
+        .padding(.horizontal, 16)
+        .frame(minWidth: 76, minHeight: ACABTheme.hit)
+        .background(fill, in: RoundedRectangle(cornerRadius: ACABTheme.radiusSm, style: .continuous))
+        .contentShape(Rectangle())
 }
 
 extension View {
