@@ -46,7 +46,7 @@ jobs:
     env:
       DEVELOPER_DIR: ${{ matrix.xcode }}/Contents/Developer
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Install XcodeGen
         run: brew install xcodegen

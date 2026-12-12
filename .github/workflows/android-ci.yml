@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # JetBrains Runtime 21, the exact JVM android/gradle/gradle-daemon-jvm.properties asks the
       # Gradle daemon for. With Temurin here, Gradle fetched a JBR 21 through api.foojay.io on

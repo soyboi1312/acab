@@ -27,7 +27,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # Before anything is uploaded: refuse to publish a web/ that disagrees with itself (a
       # manifest naming the wrong parts or offsets, an image whose esp_app_desc is not its
       # manifest's version or its filename's product, a footer the manifests do not match).
