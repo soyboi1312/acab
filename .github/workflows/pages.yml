@@ -39,7 +39,7 @@ jobs:
           enablement: true   # turn on Pages (Actions source) automatically
       # One artifact name per attempt: a re-run keeps the earlier attempt's artifact, and
       # deploy-pages refuses a run holding two of the same name (2026-12-07).
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: web
           name: github-pages-${{ github.run_attempt }}
