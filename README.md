@@ -14,6 +14,7 @@ the apps are free, but live detection needs a [compatible board](#supported-hard
 
 - **try the app without hardware:** install it from the [App Store](https://apps.apple.com/us/app/beacons-surveillance-scanner/id6781841861) for iPhone, iPad, or Mac, or from [Google Play](https://play.google.com/store/apps/details?id=tech.soyboi.beacons) for Android, and tap **See How It Works** for a tour with made-up detections. requirements are under [the apps](#the-apps).
 - **buy a beacon** on [Tindie](https://www.tindie.com/stores/soyboitech/) or [Etsy](https://www.etsy.com/shop/soyboitech): the slim model ([Tindie](https://www.tindie.com/products/soyboitech/beacon-slim-pocket-counter-surveillance-detector/), [Etsy](https://www.etsy.com/listing/4587255406/airtag-and-bluetooth-tracker-detector)) or the battery model ([Tindie](https://www.tindie.com/products/soyboitech/beacon-battery-pocket-counter-surveillance/), [Etsy](https://www.etsy.com/listing/4587261765/rechargeable-airtag-and-bluetooth)). [soyboi.tech](https://soyboi.tech) has current pricing and availability.
+- **look up mapped license-plate cameras:** the [ALPR tracker](https://soyboi.tech/alpr-tracker) maps the cameras volunteers have put on OpenStreetMap in North America and Europe, and charts what was added and removed each day. it needs no app or hardware. data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 - **flash your own OUI-Spy, Mesh-Detect, or ESP32-C5 board** with the [DIY flasher](https://soyboitech.github.io/beacons/); the [steps](#diy-oui-spy-mesh-detect-and-esp32-c5) are below.
 - **connect a board:** turn it on, grant the connection access the app asks for, tap **Scan for Beacons**, pick your board, and approve the pairing request. the app then takes you through setup, including the optional location and notification permissions.
   - do the first pairing somewhere you trust: a board that has never been paired accepts the first device that asks.
@@ -94,7 +95,7 @@ an empty screen means nothing supported was recognized while the board was liste
 every app has the same four tabs:
 
 - **Status:** a radar of devices heard in the last 45 seconds, with a count for each category.
-- **Map:** located sightings from the last 45 seconds, the last 15 minutes, or all history, plus a separate layer of community-mapped cameras.
+- **Map:** located sightings from the last 45 seconds, the last 15 minutes, or all history, plus a separate layer of community-mapped cameras (the same data as the [ALPR tracker](https://soyboi.tech/alpr-tracker)).
 - **Log:** saved detections, filtered as active, new, or all, with search, filters, signal history, matching evidence, and CSV or GPX export. it works while disconnected.
 - **Beacon:** the board's detectors, alerts, radios, offline buffer, firmware updates, and connection status, plus this device's notifications, Live Mode (not on the Mac), and display settings.
 
